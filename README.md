@@ -66,3 +66,7 @@ See [docs/design.md](docs/design.md).
 
 Decisions live in `custom_components/away_assistant/core/` with no Home Assistant imports and are unit-tested;
 `manager.py` runs them inside Home Assistant. `pip install -r requirements_test.txt && pytest`.
+
+## More integrations
+
+Part of a small family of Home Assistant integrations, built the same way and made to work together: see them all at [olivergill.com/home-assistant](https://olivergill.com/home-assistant/).
