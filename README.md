@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://hacs.xyz/docs/faq/custom_repositories/"><img alt="HACS custom repository" src="https://img.shields.io/badge/HACS-custom-41BDF5"></a>
+  <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=olig89&repository=away-assistant&category=integration"><img alt="Home Assistant Marketplace, custom repository" src="https://img.shields.io/badge/HA%20Marketplace-custom-41BDF5"></a>
   <a href="https://github.com/olig89/away-assistant/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/olig89/away-assistant?color=D1495B"></a>
   <img alt="Home Assistant 2026.9 or later" src="https://img.shields.io/badge/Home%20Assistant-2026.9%2B-18BCF2">
   <a href="https://github.com/olig89/away-assistant/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/olig89/away-assistant/actions/workflows/tests.yml/badge.svg"></a>
@@ -42,8 +42,9 @@ restart just catches up; failed restores are retried every 15 minutes.
 
 ## Install
 
-HACS → three dots → Custom repositories → `https://github.com/olig89/away-assistant` (Integration) → download
-→ restart Home Assistant → Settings → Devices & services → Add integration → Away Assistant.
+[Open Away Assistant in your Home Assistant Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=olig89&repository=away-assistant&category=integration) → download → restart Home Assistant →
+Settings → Devices & services → Add integration → Away Assistant. Before Home Assistant 2026.11, add
+`https://github.com/olig89/away-assistant` in HACS → three dots → Custom repositories (Integration) instead.
 
 Every setting is optional and can be changed later. Start with Lived-in lights on **Preview** and check the
 logbook before switching it **On**.
