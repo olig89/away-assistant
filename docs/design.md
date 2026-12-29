@@ -77,10 +77,15 @@ Configured in settings, all optional:
   Held every 15 minutes until then, because a unit's own holiday timer can run out mid-trip. Put back in the
   order preset, temperature, number: a preset can bring its own setpoint.
   A device that couldn't be saved (not reporting when you left) is left alone and named in the message; a
-  ventilation unit is saved and set when it comes back. A target below the device's own minimum is a placeholder
-  shown before its first reading, so it counts as not reporting.
+  ventilation unit is saved and set when it comes back. A target of 0 below the device's own minimum is a placeholder
+  shown before its first reading, so it counts as not reporting. Any other target below the minimum can be a preset's
+  own: it is changed as usual, but never saved as a home value, since it couldn't be set again. A number that changed
+  in the last 2 minutes can be a placeholder too, except at the moment of leaving.
   Without an away target, the home setpoint is still saved if the home preset is `none` or `manual` (others bring
-  their own), and set again once the preset is back. A device can be a thermostat or a preset device, not both.
+  their own), and set again once the preset is back. A device can be a thermostat or a preset device, not both; in
+  older settings where it is both, it goes by its preset and is put back with the thermostats.
+- An entity renamed during the trip keeps what was saved for it. So does a thermostat that comes back under another
+  id, if it is the only one missing and stands at the away temperature.
 - Switches / automations / input booleans to turn **off** while away; put back on Home.
 - Selects to set to an option while away (e.g. a motion-lighting integration's per-room mode), all of them or
   only those on a given option when you leave; put back on Home.
@@ -112,7 +117,9 @@ that doesn't report for a day is given up on, with an urgent message.
 | Not reporting | Anything the alerts depend on is unavailable for 60 min. One message for all of them. |
 
 The alerts for cold, too hot, faults and connectivity repeat every 3 hours while they last, and are tried again after
-5 minutes if no notify service accepted them. A sensor that disappears is never an all clear.
+5 minutes if every notify service refused them, as is the message about devices that stopped reporting. The phone
+app's notify service doesn't say so when it can't deliver (no internet, for example); there it is the repeat every
+3 hours that gets through. A sensor that disappears is never an all clear.
 
 Plus a **daily report** at a set time: temperature range, outdoor, heat source health, configured extras,
 motion alerts since the last report, warm-up plan, open covers and devices not reporting.
@@ -126,7 +133,7 @@ recorder's history through Home Assistant's history API (the recorder must keep 
   differs (on/off; brightness differing by more than ~10 %; colour temperature differing by more than 200 K).
   A missed minute or a restart just catches up. A light that doesn't answer three times is tried every 15 minutes.
 - It stops at the return time, or as soon as someone is home. Switched to Off or Preview while away, it turns off the
-  lights it had turned on.
+  lights it had turned on; so it does an hour after the return time if nobody has been seen arriving.
 - A light unavailable for more than 5 minutes that day counts as switched off at the wall.
 - `shift` is a random offset in ±M minutes, picked once per day, so the week doesn't repeat to the minute.
 - Entities in an area carrying the configured label are skipped (switch a room out by labelling its area).

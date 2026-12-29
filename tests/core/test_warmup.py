@@ -174,6 +174,16 @@ def test_a_room_held_above_the_away_temperature_is_not_insulation(held_at):
     assert tau is None or tau < 80 * 1.5
 
 
+def test_the_cooling_before_a_room_is_held_still_counts():
+    samples = [Sample(s.hours, max(s.indoor, 11.0), s.outdoor) for s in cooling(24, -5, 80, 110)]
+    assert fit_time_constant(samples, away_temp=8) == pytest.approx(80, rel=0.1)
+
+
+def test_too_short_a_cooling_before_a_room_is_held_gives_no_fit():
+    samples = [Sample(s.hours, max(s.indoor, 18.5), s.outdoor) for s in cooling(24, -5, 80, 72)]
+    assert fit_time_constant(samples, away_temp=17) is None
+
+
 def test_the_longest_warm_up_is_never_exceeded():
     plan = plan_warm_up(
         now=T0, return_at=T0 + timedelta(days=5), current_temp=20, shortfall_target=20, away_temp=17, outdoor=0,
