@@ -3,8 +3,12 @@
 from datetime import timedelta
 
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from .conftest import OPTIONS
 from .test_modes import select_mode, setup, target
 
 
@@ -229,3 +233,82 @@ async def test_a_thermostat_back_mid_trip_is_saved_and_turned_down(hass, house):
     await manager._reconcile_away_setpoints()
     assert manager.saved["setpoints"]["climate.bedroom"] == 20.0
     assert target(hass, "climate.bedroom") == 17
+
+
+# Many devices call their entities just "Temperature", "Motion" or "Heating": the name never says which one.
+
+
+def same_name(hass: HomeAssistant, domain: str, object_id: str, area: str, name: str, state: str, **attrs) -> str:
+    """A registered entity in an area, sharing its display name with others."""
+    area_id = ar.async_get(hass).async_get_or_create(area).id
+    reg = er.async_get(hass)
+    entity_id = reg.async_get_or_create(domain, "test", object_id, suggested_object_id=object_id).entity_id
+    reg.async_update_entity(entity_id, area_id=area_id)
+    hass.states.async_set(entity_id, state, {"friendly_name": name, **attrs})
+    return entity_id
+
+
+async def test_rooms_whose_sensors_share_a_name_all_count(hass, house):
+    # The coldest room comes first: keyed by name, the last one read would hide it.
+    rooms = {"Pantry": "12.0", "Study": "20.0", "Lounge": "22.0"}
+    sensors = [same_name(hass, "sensor", f"{a.lower()}_temperature", a, "Temperature", v) for a, v in rooms.items()]
+    entry = await setup(hass, {**OPTIONS, "heating": {**OPTIONS["heating"], "temperature_sensors": sensors}})
+    manager = entry.runtime_data
+    assert manager.room_temperatures() == dict(zip(sensors, (12.0, 20.0, 22.0), strict=True))
+    assert (manager.coldest(), manager.warmest(), manager.indoor_mean()) == (12.0, 22.0, 18.0)
+    await away_for_a_week(hass, manager)
+    now = dt_util.now()
+    manager._check_durations(now)
+    manager._check_durations(now + timedelta(minutes=31))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert house.messages[-1]["title"] == "House getting cold: 12.0 °C"
+    assert "coldest 12.0 °C (Pantry Temperature)" in house.messages[-1]["message"]
+
+
+async def test_thermostats_that_share_a_name_all_count_and_say_which_room(hass, house):
+    thermostats = [
+        same_name(hass, "climate", a.lower(), a, "Heating", "heat", temperature=21.0, current_temperature=c, min_temp=5, max_temp=30)
+        for a, c in {"Pantry": 14.0, "Study": 21.0, "Lounge": 21.5}.items()
+    ]
+    entry = await setup(hass, {**OPTIONS, "heating": {"thermostats": thermostats}})
+    manager = entry.runtime_data
+    assert (manager.coldest(), manager.warmest(), len(manager.room_temperatures())) == (14.0, 21.5, 3)
+    await away_for_a_week(hass, manager)
+    house.ignore.add("climate.pantry")
+    await select_mode(hass, "coming_home")
+    assert "Not put back yet: Pantry Heating (" in house.messages[-1]["message"]
+    manager.data["warmup_started"] = (dt_util.utcnow() - timedelta(days=3)).isoformat()
+    await manager._check_on_track(dt_util.now() + timedelta(days=7))
+    assert "Pantry Heating 14.0 °C (wants 21)" in house.messages[-1]["message"]
+
+
+async def test_movement_and_door_alerts_say_which_room(hass, house):
+    motion = [same_name(hass, "binary_sensor", f"{a.lower()}_motion", a, "Motion", "off") for a in ("Pantry", "Study")]
+    door = same_name(hass, "binary_sensor", "study_door", "Study", "Door", "off")
+    named = same_name(hass, "binary_sensor", "lounge_motion", "Lounge", "Lounge window motion", "off")
+    entry = await setup(hass, {**OPTIONS, "alerts": {"motion_sensors": [*motion, named], "door_sensors": [door]}})
+    manager = entry.runtime_data
+    await away_for_a_week(hass, manager)
+    for entity_id, title, start in (
+        (motion[1], "Movement in the house", "Study Motion at "),
+        (door, "A door opened", "Study Door at "),
+        (named, "Movement in the house", "Lounge window motion at "),  # already says it: not twice
+    ):
+        manager.data.pop("hold_until", None)
+        hass.states.async_set(entity_id, "on", hass.states.get(entity_id).attributes)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert house.messages[-1]["title"] == title
+        assert house.messages[-1]["message"].startswith(start)
+
+
+async def test_an_entity_takes_its_devices_area_and_works_without_one(hass, house):
+    entry = await setup(hass)
+    manager = entry.runtime_data
+    device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("test", "d")})
+    dr.async_get(hass).async_update_device(device.id, area_id=ar.async_get(hass).async_get_or_create("Attic").id)
+    reg = er.async_get(hass)
+    entity_id = reg.async_get_or_create("sensor", "test", "x", suggested_object_id="x", device_id=device.id).entity_id
+    hass.states.async_set(entity_id, "5", {"friendly_name": "Battery"})
+    assert manager._name(entity_id) == "Attic Battery"
+    assert manager._name("binary_sensor.front_door") == "Front door"  # not in the registry
+    assert manager._name("sensor.missing") == "sensor.missing"

@@ -59,7 +59,13 @@ def daily_title(d: Daily) -> str:
 
 
 def daily_message(d: Daily) -> str:
-    lines = [f"Rooms {temp(d.coldest)}–{temp(d.warmest)} °C · outside {temp(d.outdoor)} °C"]
+    now = []
+    if d.coldest is not None:
+        now.append(f"Rooms {temp(d.coldest)}–{temp(d.warmest)} °C")
+    if d.outdoor is not None:
+        now.append(f"outside {temp(d.outdoor)} °C")
+    line = " · ".join(now)
+    lines = [line[0].upper() + line[1:]] if line else []
     lines += d.extras
     lines.append(f"Motion alerts since the last report: {d.motion_alerts}")
     if d.mode == "away":
@@ -69,18 +75,36 @@ def daily_message(d: Daily) -> str:
     return "\n".join(lines)
 
 
-def on_track(behind: list[tuple[str, float, float]], coldest: float | None, warmest: float | None) -> tuple[str, str, bool]:
-    """Title, message and urgency for the on-track check. ``behind`` is ``(room, now, wants)``."""
-    if not behind:
+def not_reporting(names: list[str], minutes: int) -> tuple[str, str]:
+    """Title and message for devices that stopped reporting together."""
+    if len(names) == 1:
+        return f"{names[0]} stopped reporting", f"Unavailable for {minutes} min, so it can't raise an alert."
+    lines = [f"- {name}" for name in names[:10]]
+    if len(names) > 10:
+        lines.append(f"- and {len(names) - 10} more")
+    return (
+        f"{len(names)} devices stopped reporting",
+        f"Unavailable for {minutes} min, so they can't raise an alert:\n" + "\n".join(lines),
+    )
+
+
+def on_track(
+    behind: list[tuple[str, float, float]], unknown: list[str], coldest: float | None, warmest: float | None
+) -> tuple[str, str, bool]:
+    """Title, message and urgency for the on-track check. ``behind`` is ``(room, now, wants)``; ``unknown`` are the
+    rooms that can't be read."""
+    if not behind and not unknown:
         return (
             "Warm-up on track",
             f"Every room is within reach of its home setpoint. Rooms {temp(coldest)}–{temp(warmest)} °C.",
             False,
         )
-    lines = [f"- {room} {now:.1f} °C (wants {wants:g})" for room, now, wants in behind]
-    plural = "s" if len(behind) > 1 else ""
-    return (
-        f"Warm-up behind in {len(behind)} room{plural}",
-        "These rooms are short of their home setpoint:\n" + "\n".join(lines),
-        True,
-    )
+    parts = []
+    if behind:
+        lines = [f"- {room} {now:.1f} °C (wants {wants:g})" for room, now, wants in behind]
+        parts.append("These rooms are short of their home setpoint:\n" + "\n".join(lines))
+    if unknown:
+        parts.append("These can't be read, so they weren't checked:\n" + "\n".join(f"- {room}" for room in unknown))
+    count = len(behind) or len(unknown)
+    title = f"Warm-up behind in {count} room" if behind else f"Warm-up not confirmed in {count} room"
+    return title + ("s" if count > 1 else ""), "\n".join(parts), True

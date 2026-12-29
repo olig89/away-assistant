@@ -53,7 +53,7 @@
           },
           "while_away": {
             "name": "While away",
-            "description": "Other things to change while you're away. Everything is put back.",
+            "description": "Other things to change while you're away. Everything except the covers is put back.",
             "data": {
               "preset_climates": "Climate devices to switch preset",
               "away_preset": "Preset while away",
@@ -114,7 +114,7 @@
               "report_extras": "Extra lines in the daily report"
             },
             "data_description": {
-              "vacuum": "Motion alerts are ignored while it's out (at most 90 min) and shortly after it docks. Doors are never ignored.",
+              "vacuum": "Motion alerts are ignored while it's out (at most 90 min, or for the whole of a clean before your return) and shortly after it docks. Doors are never ignored.",
               "fault_sensors": "Problem binary sensors, for example a heat pump's fault output. Alert after 5 min.",
               "backup_heater_energy": "An energy counter (kWh). A rise of 0.3 kWh or more while away is an urgent alert, at most hourly.",
               "power_sensor": "A UPS status sensor (on battery when it reports OB or LB) or a binary sensor that is off during a power cut.",
@@ -146,18 +146,20 @@
       "unknown_notify": "One of the notify services doesn't exist.",
       "select_option_missing": "Choose the option the selects are set to while away.",
       "preset_missing": "Choose the preset to use while away.",
+      "climate_twice": "A device is chosen both as a thermostat and as a device to switch to a preset. Choose it in one of them.",
       "number_value_missing": "Choose the value the numbers are set to while away.",
       "clean_needs_vacuum": "Choose a cleaning sensor, or a robot vacuum under Alerts, so the clean can be followed."
     },
     "abort": {
-      "single_instance_allowed": "Away Assistant is already set up."
+      "single_instance_allowed": "Away Assistant is already set up.",
+      "celsius_only": "Away Assistant works in °C only for now. This Home Assistant uses °F."
     }
   },
   "options": {
     "step": {
       "init": {
         "title": "Away Assistant",
-        "description": "Changes apply right away.",
+        "description": "Changes apply right away. The exception is what is switched or set while you're away: if you change that during a trip, it counts from the next one.",
         "sections": {
           "basics": {
             "name": "Basics",
@@ -207,7 +209,7 @@
           },
           "while_away": {
             "name": "While away",
-            "description": "Other things to change while you're away. Everything is put back.",
+            "description": "Other things to change while you're away. Everything except the covers is put back.",
             "data": {
               "preset_climates": "Climate devices to switch preset",
               "away_preset": "Preset while away",
@@ -268,7 +270,7 @@
               "report_extras": "Extra lines in the daily report"
             },
             "data_description": {
-              "vacuum": "Motion alerts are ignored while it's out (at most 90 min) and shortly after it docks. Doors are never ignored.",
+              "vacuum": "Motion alerts are ignored while it's out (at most 90 min, or for the whole of a clean before your return) and shortly after it docks. Doors are never ignored.",
               "fault_sensors": "Problem binary sensors, for example a heat pump's fault output. Alert after 5 min.",
               "backup_heater_energy": "An energy counter (kWh). A rise of 0.3 kWh or more while away is an urgent alert, at most hourly.",
               "power_sensor": "A UPS status sensor (on battery when it reports OB or LB) or a binary sensor that is off during a power cut.",
@@ -299,7 +301,10 @@
     "error": {
       "unknown_notify": "One of the notify services doesn't exist.",
       "select_option_missing": "Choose the option the selects are set to while away.",
-      "preset_missing": "Choose the preset to use while away."
+      "preset_missing": "Choose the preset to use while away.",
+      "climate_twice": "A device is chosen both as a thermostat and as a device to switch to a preset. Choose it in one of them.",
+      "number_value_missing": "Choose the value the numbers are set to while away.",
+      "clean_needs_vacuum": "Choose a cleaning sensor, or a robot vacuum under Alerts, so the clean can be followed."
     }
   },
   "entity": {

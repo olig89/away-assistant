@@ -10,12 +10,11 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any
 
-from .replay import OFF, ON, UNAVAILABLE, Change
+from .replay import OFF, ON, UNAVAILABLE, Change, clean
 
 DAY_S = 24 * 3600
 MERGE_GAP_S = 120  # an off gap shorter than this is a motion light flicking off and on
 MIN_ON_S = 60  # an on spell shorter than this is a light tapped on and straight off
-UNAVAILABLE_OFF_S = 300  # unavailable for longer than this: switched off at the wall
 
 
 def row(seconds: float, state: str, brightness: int | None, colour: Any) -> list[Any]:
@@ -34,14 +33,7 @@ def to_changes(rows: list[list[Any]], midnight: datetime) -> list[Change]:
 
 def tidy(changes: list[Change], end: datetime) -> list[Change]:
     """The day without radio blips, flicking motion lights and lights tapped on and straight off."""
-    known: list[Change] = []
-    for i, change in enumerate(changes):
-        if change.state not in UNAVAILABLE:
-            known.append(change)
-            continue
-        back = next((c.at for c in changes[i + 1 :] if c.state not in UNAVAILABLE), end)
-        if (back - change.at).total_seconds() > UNAVAILABLE_OFF_S:
-            known.append(Change(change.at, OFF))
+    known = clean(changes, end)
 
     merged: list[Change] = []
     for i, change in enumerate(known):
@@ -117,10 +109,14 @@ def parse_import(day: str, lights: dict[str, Any], to_local: Any) -> dict[str, A
             at = datetime.fromisoformat(str(item[0]))
             if at.tzinfo:
                 at = to_local(at).replace(tzinfo=None)
+            # YAML reads an unquoted on/off as true/false.
+            state = {True: ON, False: OFF}.get(item[1]) if isinstance(item[1], bool) else item[1]
+            if state not in (ON, OFF, *UNAVAILABLE):
+                raise ValueError(f"{entity_id}: state must be on or off, not {item[1]}")
             seconds = (at - midnight).total_seconds()
             if seconds >= DAY_S:
                 raise ValueError(f"{entity_id}: {item[0]} is after the day")
-            parsed.append(row(seconds, str(item[1]), item[2], item[3]))
+            parsed.append(row(seconds, state, item[2], item[3]))
         if parsed:
             out[entity_id] = parsed
     if not out:

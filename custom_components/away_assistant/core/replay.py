@@ -68,10 +68,23 @@ class Action:
         return f"{self.entity_id} on" + (f" ({', '.join(extra)})" if extra else "")
 
 
-def clean(timeline: list[Change]) -> list[Change]:
+UNAVAILABLE_OFF_S = 300  # unavailable for longer than this: switched off at the wall
+
+
+def clean(timeline: list[Change], end: datetime | None = None) -> list[Change]:
     """Sorted, without ``unavailable``/``unknown`` blips (restarts, radio dropouts): the state before a blip
-    carries on through it, so the replay doesn't flick lights at the moments the house was rebooting."""
-    return [c for c in sorted(timeline, key=lambda c: c.at) if c.state not in UNAVAILABLE]
+    carries on through it, so the replay doesn't flick lights at the moments the house was rebooting. A longer
+    one is a lamp switched off at the wall. ``end`` is where the timeline stops."""
+    ordered = sorted(timeline, key=lambda c: c.at)
+    known: list[Change] = []
+    for i, change in enumerate(ordered):
+        if change.state not in UNAVAILABLE:
+            known.append(change)
+            continue
+        back = next((c.at for c in ordered[i + 1 :] if c.state not in UNAVAILABLE), end)
+        if back and (back - change.at).total_seconds() > UNAVAILABLE_OFF_S:
+            known.append(Change(change.at, OFF))
+    return known
 
 
 def state_at(timeline: list[Change], when: datetime) -> Change | None:

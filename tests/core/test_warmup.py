@@ -164,3 +164,19 @@ def test_first_hours_of_cooling_are_skipped():
     flat = [Sample(h, 24.0, 3) for h in range(12)]
     later = [Sample(12 + s.hours, s.indoor, s.outdoor) for s in cooling(24, 3, 100, 48)]
     assert fit_time_constant(flat + later, away_temp=17) == pytest.approx(100, rel=0.05)
+
+
+@pytest.mark.parametrize("held_at", [17.8, 18.5])
+def test_a_room_held_above_the_away_temperature_is_not_insulation(held_at):
+    # The thermostat runs warm (or a neighbour heats): the room stops falling well above the setpoint.
+    samples = [Sample(s.hours, max(s.indoor, held_at), s.outdoor) for s in cooling(24, -5, 80, 240)]
+    tau = fit_time_constant(samples, away_temp=17)
+    assert tau is None or tau < 80 * 1.5
+
+
+def test_the_longest_warm_up_is_never_exceeded():
+    plan = plan_warm_up(
+        now=T0, return_at=T0 + timedelta(days=5), current_temp=20, shortfall_target=20, away_temp=17, outdoor=0,
+        tau=100, rate=0.2, margin_hours=6, min_hours=12, max_hours=6,
+    )
+    assert plan.hours == 6

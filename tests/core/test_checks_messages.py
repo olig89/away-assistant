@@ -60,6 +60,6 @@ def test_daily_report_fine_and_not_fine():
 
 
 def test_on_track_texts():
-    assert on_track([], 21.0, 23.0)[2] is False
-    title, message, urgent = on_track([("Kitchen", 20.2, 22.0)], 20.2, 23.0)
+    assert on_track([], [], 21.0, 23.0)[2] is False
+    title, message, urgent = on_track([("Kitchen", 20.2, 22.0)], [], 20.2, 23.0)
     assert urgent and title == "Warm-up behind in 1 room" and "Kitchen 20.2 °C (wants 22)" in message

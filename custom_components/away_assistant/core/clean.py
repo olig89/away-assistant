@@ -34,21 +34,22 @@ def outcome(phase: str, minutes: float, cleaning: bool, error: bool, stopped_min
     return OVERRUN if minutes >= GIVE_UP_MIN else None
 
 
-def message(result: str, state: str) -> tuple[str, str, bool]:
-    """Title, message and urgency."""
+def message(result: str, state: str | None) -> tuple[str, str, bool]:
+    """Title, message and urgency. ``state`` is the robot's own, if one is chosen."""
+    says = f" (the robot says: {state})" if state else ""
     return {
         STARTED: ("Clean started", "The robot is cleaning before you're back.", False),
         NOT_STARTED: (
             "The clean didn't start",
-            f"The clean before your return was asked for, but it hasn't started after {START_WITHIN_MIN} min "
-            f"(the robot says: {state}).",
+            f"The clean before your return was asked for, but it hasn't started after {START_WITHIN_MIN} min"
+            f"{says}.",
             True,
         ),
-        FINISHED: ("Clean finished", f"The clean before your return is done (the robot says: {state}).", False),
+        FINISHED: ("Clean finished", f"The clean before your return is done{says}.", False),
         FAILED: ("The robot needs help", "It stopped with an error during the clean before your return.", True),
         OVERRUN: (
             "The clean is still going",
-            f"It has been cleaning for {GIVE_UP_MIN // 60} h and hasn't finished (the robot says: {state}).",
+            f"It has been cleaning for {GIVE_UP_MIN // 60} h and hasn't finished{says}.",
             True,
         ),
     }[result]

@@ -36,6 +36,12 @@ BLEND = 0.5
 MAX_GAP_H = 2.0
 # Below this above the away temperature, the heating may be holding the house: not free cooling.
 HOLD_MARGIN_K = 0.5
+# Some thermostats hold a room well above their setpoint, or a neighbour warms it. The room then stops falling:
+# once its loss over HOLD_WINDOW_H is below this part of the fastest it cooled, the rest isn't free cooling.
+HOLD_WINDOW_H = 12.0
+HOLD_PART = 0.35
+# The most one trip may raise the stored time constant: too long a one starts the warm-up too late.
+MAX_RISE = 1.5
 # How far the plan searches, and in what steps.
 SEARCH_STEP_H = 0.25
 
@@ -86,6 +92,31 @@ def rate_rooms(per_room: dict[str, list[Sample]], tau: float) -> float | None:
     return fits[mid] if len(fits) % 2 else (fits[mid - 1] + fits[mid]) / 2
 
 
+def _loss(pairs: list[tuple[Sample, Sample]]) -> float | None:
+    """``1 / tau`` by least squares through the origin: dT/dt = -k * x, x = T - T_out."""
+    num = den = 0.0
+    for a, b in pairs:
+        dt = b.hours - a.hours
+        x = (a.indoor + b.indoor) / 2 - (a.outdoor + b.outdoor) / 2
+        num += (b.indoor - a.indoor) * x
+        den += x * x * dt
+    return -num / den if den > 0 else None
+
+
+def _held_from(pairs: list[tuple[Sample, Sample]]) -> float | None:
+    """The hour from which the room no longer cools freely, or ``None``."""
+    windows = []
+    for i, (start, _) in enumerate(pairs):
+        window = [p for p in pairs[i:] if p[1].hours - start.hours <= HOLD_WINDOW_H + 1e-6]
+        if window[-1][1].hours - start.hours < HOLD_WINDOW_H * 0.9 or (k := _loss(window)) is None:
+            continue
+        windows.append((start.hours, k))
+    if not windows:
+        return None
+    fastest = max(range(len(windows)), key=lambda i: windows[i][1])
+    return next((at for at, k in windows[fastest:] if k < HOLD_PART * windows[fastest][1]), None)
+
+
 def fit_time_constant(samples: list[Sample], away_temp: float) -> float | None:
     """Fit ``tau`` from free cooling. ``None`` when the data can't support a fit.
 
@@ -96,28 +127,20 @@ def fit_time_constant(samples: list[Sample], away_temp: float) -> float | None:
     if not samples:
         return None
     first = min(s.hours for s in samples)
+    warm = [p for p in _pairs(samples) if (p[0].indoor + p[1].indoor) / 2 - (p[0].outdoor + p[1].outdoor) / 2 > MIN_DRIVE_K]
+    held = _held_from(warm)
     usable = [
         (a, b)
         for a, b in _pairs(samples)
         if a.hours - first >= SETTLE_HOURS
+        and (held is None or b.hours <= held)
         and min(a.indoor, b.indoor) > away_temp + HOLD_MARGIN_K
         and (a.indoor + b.indoor) / 2 - (a.outdoor + b.outdoor) / 2 > MIN_DRIVE_K
     ]
     if not usable or sum(b.hours - a.hours for a, b in usable) < MIN_FIT_HOURS:
         return None
-    # dT/dt = -k * x, x = T - T_out: least squares through the origin.
-    num = 0.0
-    den = 0.0
-    for a, b in usable:
-        dt = b.hours - a.hours
-        slope = (b.indoor - a.indoor) / dt
-        x = (a.indoor + b.indoor) / 2 - (a.outdoor + b.outdoor) / 2
-        num += slope * x * dt
-        den += x * x * dt
-    if den <= 0:
-        return None
-    k = -num / den
-    if k <= 0:
+    k = _loss(usable)
+    if k is None or k <= 0:
         return None
     tau = 1.0 / k
     return tau if TAU_MIN_H <= tau <= TAU_MAX_H else None
@@ -190,8 +213,8 @@ def plan_warm_up(
     will have cooled to by ``return - h`` takes no longer than ``h - margin``. It is clamped to
     ``[min_hours, max_hours]``.
     """
-    min_hours = max(0.0, min_hours)
-    max_hours = max(min_hours, max_hours)
+    max_hours = max(0.0, max_hours)
+    min_hours = min(max(0.0, min_hours), max_hours)  # "longest" means longest
     left = (return_at - now).total_seconds() / 3600
 
     def plan(hours: float, needed: float | None, reason: str) -> Plan:

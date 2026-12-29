@@ -63,7 +63,7 @@ async def async_load_timelines(
     )
     timelines: dict[str, list[Change]] = {}
     for entity_id, states in result.items():
-        timelines[entity_id] = clean([_change(s) for s in states if isinstance(s, State)])
+        timelines[entity_id] = clean([_change(s) for s in states if isinstance(s, State)], end_utc)
     return timelines
 
 

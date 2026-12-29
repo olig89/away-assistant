@@ -21,8 +21,8 @@ warms it back up in time for your return, and tells you what it did.
 - **Away:** saves each thermostat's setpoint and sets the away temperature (never above a room's own
   setpoint); switches chosen climate devices to a preset (and a target temperature), sets chosen numbers to a
   value, turns chosen switches and automations off, sets chosen selects to an option (all of them, or only
-  those on a given one); closes chosen covers; turns lights off. Everything is saved first and put back
-  later. You get a ✓/✗ report of each step, read back from the devices.
+  those on a given one); closes chosen covers; turns lights off. Everything but the lights and covers is
+  saved first and put back later. You get a ✓/✗ report of each step, read back from the devices.
 - **Warm-up:** fixed hours before the return, or **calculated** from a model of your house:
   `dT/dt = a − (T − T_out)/τ`. The time constant τ is measured from the cooling while you're away, the heating
   rate `a` from each warm-up, and the hourly forecast gives the outdoor temperature. The room with the largest
@@ -36,7 +36,8 @@ warms it back up in time for your return, and tells you what it did.
   or fails.
 - **Alerts** (only while away): movement and doors (ignoring the robot vacuum, held after each alert), too
   cold, heat-source faults, an electric backup heater using energy, too hot, power cuts (UPS), connectivity,
-  covers opening, sensors that stop reporting. A daily "house is fine" report.
+  covers opening, sensors that stop reporting. Alerts that matter are repeated while they last. A daily "house is
+  fine" report, which says so when it isn't, or can't tell.
 - **Lived-in lights:** replays what chosen lights and switches did N days ago (default 7) from the recorder's
   history, or **a day you recorded**. Off, Preview (logs what it would do) or On. Rooms are switched out by
   labelling their area.
@@ -67,8 +68,12 @@ logbook before switching it **On**.
 - Don't delete and re-add the integration while Away: removing it deletes its store, including the home
   setpoints it would put back.
 
+- A thermostat that is cooling, or can choose to, is left as it is while you're away: turning it down would run the
+  air conditioning.
+
 ## Requirements
 
+- A Home Assistant that uses °C. One that uses °F is refused, because the away temperature isn't converted yet.
 - Home Assistant 2026.9 or later, with the recorder keeping more days than the replay window (default 10).
 - Notifications use legacy notify services such as `notify.mobile_app_<phone>`.
 

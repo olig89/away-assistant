@@ -106,3 +106,21 @@ def test_what_a_reading_of_the_robot_means(phase, minutes, cleaning, error, stop
     assert clean.outcome(phase, minutes, cleaning, error, stopped) == result
     if result:
         assert clean.message(result, "docked")[0]
+
+
+def test_import_takes_yaml_booleans_and_refuses_other_states():
+    from custom_components.away_assistant.core.day import parse_import
+
+    rows = [["2026-05-14T18:00:00", True, 100, None], ["2026-05-14T23:00:00", False, None, None]]
+    day = parse_import("2026-05-14", {"light.a": rows}, lambda at: at)
+    assert [r[1] for r in day["lights"]["light.a"]] == ["on", "off"]
+    for bad in ("True", "open", 1, None):
+        with pytest.raises(ValueError):
+            parse_import("2026-05-14", {"light.a": [["2026-05-14T18:00:00", bad, None, None]]}, lambda at: at)
+
+
+def test_a_clean_without_a_vacuum_chosen_has_no_question_mark():
+    from custom_components.away_assistant.core.clean import NOT_STARTED, OVERRUN, message
+
+    assert "?" not in message(NOT_STARTED, None)[1] and "robot says" not in message(OVERRUN, None)[1]
+    assert "(the robot says: docked)" in message(NOT_STARTED, "docked")[1]

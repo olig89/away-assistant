@@ -111,3 +111,17 @@ def test_clean_drops_restart_blips_so_the_state_carries_on():
     timeline = clean([Change(T + 20 * M, "unavailable"), Change(T, "on", 100), Change(T + 21 * M, "on", 100)])
     assert [c.state for c in timeline] == ["on", "on"]
     assert state_at(timeline, T + 20 * M + timedelta(seconds=30)).state == "on"
+
+
+def test_a_lamp_cut_at_the_wall_is_off_even_from_the_start_of_the_window():
+    from datetime import datetime, timedelta
+
+    from custom_components.away_assistant.core.replay import Change, clean, state_at
+
+    start = datetime(2026, 5, 14, 20)
+    end = start + timedelta(hours=1)
+    assert state_at(clean([Change(start, "unavailable")], end), start).state == "off"
+    blip = [Change(start, "on"), Change(start + timedelta(minutes=5), "unavailable"), Change(start + timedelta(minutes=7), "on")]
+    assert [c.state for c in clean(blip, end)] == ["on", "on"]
+    cut = [Change(start, "on"), Change(start + timedelta(minutes=5), "unavailable"), Change(start + timedelta(minutes=30), "on")]
+    assert [c.state for c in clean(cut, end)] == ["on", "off", "on"]

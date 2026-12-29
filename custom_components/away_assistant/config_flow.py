@@ -7,6 +7,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector as sel
@@ -200,6 +201,8 @@ def validate(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, str]:
         errors[S_AWAY] = "select_option_missing"
     if away.get(CONF_PRESET_CLIMATES) and not away.get(CONF_PRESET):
         errors[S_AWAY] = "preset_missing"
+    if set(away.get(CONF_PRESET_CLIMATES) or []) & set(data.get(S_HEATING, {}).get(CONF_THERMOSTATS) or []):
+        errors[S_AWAY] = "climate_twice"
     if away.get(CONF_NUMBERS) and away.get(CONF_NUMBER_VALUE) is None:
         errors[S_AWAY] = "number_value_missing"
     before = data.get(S_RETURN, {})
@@ -214,6 +217,8 @@ class AwayAssistantConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
+        if self.hass.config.units.temperature_unit != UnitOfTemperature.CELSIUS:
+            return self.async_abort(reason="celsius_only")
         errors: dict[str, str] = {}
         if user_input is not None:
             errors = validate(self.hass, user_input)

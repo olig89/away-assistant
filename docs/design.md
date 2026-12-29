@@ -43,14 +43,16 @@ Two modes, chosen in settings:
   (its time constant) and `a` (K/h) how fast the heating can warm it with everything calling.
 
   - `τ` is **measured while away**: the house cools towards the outdoor temperature with the thermostats
-    turned down, so hourly samples of mean indoor and outdoor temperature give `dT/dt = −(T − T_out)/τ`
+    turned down, so hourly samples of each room's and the outdoor temperature give `dT/dt = −(T − T_out)/τ`
     (least squares through the origin, only samples where the indoor mean is above the away temperature + 0.5 K
-    so the heating isn't holding it).
+    so the heating isn't holding it). A room whose thermostat says it is heating isn't sampled, a room that stops
+    falling well above the away temperature is only used up to there, changing the away temperature starts the
+    samples again, and one trip raises the stored `τ` by at most half: too long a `τ` starts the warm-up too late.
   - `a` is **measured during each warm-up** (`a = mean(dT/dt + (T − T_out)/τ)`) and stored for the next trip.
   - Until measured, both come from settings (sensible floor-heating guesses).
   - Planning: find the smallest `h` such that the time to warm from the temperature the house will have
     cooled to at `return − h` (never below the away temperature) up to the target, at the forecast mean
-    outdoor temperature, plus a margin, fits in `h`. Then clamp to `[min hours, max hours]`.
+    outdoor temperature, plus a margin, fits in `h`. Then clamp to `[min hours, max hours]` (the maximum wins).
     Closed form for warming: `t = −τ · ln((T* − T_eq) / (T_0 − T_eq))`, `T_eq = T_out + a·τ`; unreachable when
     `T_eq ≤ T*` (then use max hours and say so).
   - The target is each room's saved home setpoint; the plan works on the **largest shortfall** across rooms,
@@ -58,24 +60,32 @@ Two modes, chosen in settings:
   - Re-planned every 15 minutes while Away; `sensor.away_assistant_warm_up_start` shows the current plan and why.
 
 An **on-track check** N hours before return (default 12) compares every room with its setpoint (tolerance
-default 1 K) and sends "on track" or an urgent list of the rooms behind.
+default 1 K) and sends "on track" or an urgent list of the rooms behind. Rooms that can't be read, or whose setpoint
+isn't back yet, are never counted as on track. An hour after the return time, if the mode is still Coming home, it
+asks once whether you're home.
 
 ## While away
 
 Configured in settings, all optional:
 
-- Thermostats (climate) → away temperature; saved targets put back at warm-up.
+- Thermostats (climate) → away temperature; saved targets put back at warm-up. A thermostat that is cooling, or is
+  free to, is left alone and named: turning it down would run the air conditioning. °C only: a system in °F can't
+  be set up or switched to Away.
 - Climate presets (e.g. ventilation) → a preset name and optionally a target temperature while away; numbers
   (e.g. how far the air may drop before the unit's heater starts) → a value. Put back at warm-up, or
   `number.away_assistant_presets_back_before_return` hours before the return (0 = at warm-up), and always on Home.
   Held every 15 minutes until then, because a unit's own holiday timer can run out mid-trip. Put back in the
   order preset, temperature, number: a preset can bring its own setpoint.
   A device that couldn't be saved (not reporting when you left) is left alone and named in the message; a
-  ventilation unit is saved and set when it comes back.
+  ventilation unit is saved and set when it comes back. A target below the device's own minimum is a placeholder
+  shown before its first reading, so it counts as not reporting.
+  Without an away target, the home setpoint is still saved if the home preset is `none` or `manual` (others bring
+  their own), and set again once the preset is back. A device can be a thermostat or a preset device, not both.
 - Switches / automations / input booleans to turn **off** while away; put back on Home.
 - Selects to set to an option while away (e.g. a motion-lighting integration's per-room mode), all of them or
   only those on a given option when you leave; put back on Home.
-- Covers to close and keep closed (reopened → closed again + alert).
+- Covers to close and keep closed (reopened → closed again + alert; checked every 15 minutes too, so one opened
+  during a restart isn't missed).
 
 ## Clean before the return
 
@@ -83,7 +93,9 @@ On Away → Coming home, if a start (button, script or scene) is chosen, the swi
 robot vacuum is docked: the chosen switches (its do not disturb) go off and the start is pressed. The job is kept
 in the store and followed every minute, in any mode: not cleaning within 10 minutes, an error, or still cleaning
 after 6 hours is an urgent message; 5 minutes without cleaning is finished. The switches go back however it ends.
-A sensor that isn't reporting (a restart) says nothing about the clean. Motion alerts are ignored meanwhile.
+A sensor that isn't reporting (a restart) says nothing about the clean. Motion alerts are ignored meanwhile. If
+someone is still home when Coming home starts, the clean waits until everyone has been out for 10 minutes. A switch
+that doesn't report for a day is given up on, with an urgent message.
 
 ## Alerts (Away and Coming home only)
 
@@ -94,12 +106,16 @@ A sensor that isn't reporting (a restart) says nothing about the clean. Motion a
 | Heat source fault | Any configured problem binary sensor on for 5 min. |
 | Backup heater | A configured energy sensor increases (e.g. an electric backup heater). At most hourly. |
 | Too hot | Any configured "too hot" temperature sensor above threshold for 15 min. |
-| Power | Configured UPS status sensor reports on battery (state contains `OB` or `battery`), or a power binary sensor turns off; and back. |
+| Power | Configured UPS status sensor reports on battery (`OB`, `LB` or "On Battery"; anything with `OL` or "Online" is on mains), or a power binary sensor turns off; and back. |
 | Connectivity | Any configured connectivity binary sensor off for 15 min. |
 | Cover | A configured cover opens; it is closed again. |
+| Not reporting | Anything the alerts depend on is unavailable for 60 min. One message for all of them. |
+
+The alerts for cold, too hot, faults and connectivity repeat every 3 hours while they last, and are tried again after
+5 minutes if no notify service accepted them. A sensor that disappears is never an all clear.
 
 Plus a **daily report** at a set time: temperature range, outdoor, heat source health, configured extras,
-motion alerts since the last report, warm-up plan.
+motion alerts since the last report, warm-up plan, open covers and devices not reporting.
 
 ## Lived-in lights (replay)
 
@@ -108,7 +124,10 @@ recorder's history through Home Assistant's history API (the recorder must keep 
 
 - Every minute the integration works out each entity's state at `now − N days + shift` and changes only what
   differs (on/off; brightness differing by more than ~10 %; colour temperature differing by more than 200 K).
-  A missed minute or a restart just catches up.
+  A missed minute or a restart just catches up. A light that doesn't answer three times is tried every 15 minutes.
+- It stops at the return time, or as soon as someone is home. Switched to Off or Preview while away, it turns off the
+  lights it had turned on.
+- A light unavailable for more than 5 minutes that day counts as switched off at the wall.
 - `shift` is a random offset in ±M minutes, picked once per day, so the week doesn't repeat to the minute.
 - Entities in an area carrying the configured label are skipped (switch a room out by labelling its area).
 - A day spent away on this trip is skipped for one N days earlier, as far back as the recorder keeps; past
@@ -119,7 +138,7 @@ recorder's history through Home Assistant's history API (the recorder must keep 
   only used whole: leaving stops it, and a gap of more than 20 minutes (Home Assistant not running) drops it and
   keeps the previous one. Times are wall-clock times, so a clock change doesn't move the evening. Radio
   blips, motion lights flicking and lights tapped on and off are left out of the replay.
-- `select.away_assistant_lived_in` is **Off / Preview / On**. Preview logs what it would change without
+- `select.away_assistant_lived_in_lights` is **Off / Preview / On**. Preview logs what it would change without
   touching anything, for checking against reality.
 - History is loaded per hour of replay (one recorder query per hour), not per minute.
 
