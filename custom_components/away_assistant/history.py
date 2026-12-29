@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
+from typing import Any
 
 from homeassistant.components.recorder import get_instance, history
 from homeassistant.core import HomeAssistant, State
@@ -10,16 +12,29 @@ from homeassistant.util import dt as dt_util
 
 from .core.replay import Change, clean
 
+COLOUR_MODES = ("hs", "xy", "rgb", "rgbw", "rgbww")
 
-def _change(state: State) -> Change:
-    attrs = state.attributes
+
+def light_level(attrs: Mapping[str, Any]) -> tuple[int | None, int | None, tuple[float, float] | None]:
+    """Brightness, and the colour as kelvin or as hue and saturation (whichever the light was using)."""
     brightness = attrs.get("brightness")
     temp = attrs.get("color_temp_kelvin")
+    hs = attrs.get("hs_color")
+    kelvin = int(temp) if isinstance(temp, (int, float)) else None
+    colour = None
+    if kelvin is None and attrs.get("color_mode") in COLOUR_MODES and isinstance(hs, (list, tuple)) and len(hs) == 2:
+        colour = (float(hs[0]), float(hs[1]))
+    return int(brightness) if isinstance(brightness, (int, float)) else None, kelvin, colour
+
+
+def _change(state: State) -> Change:
+    brightness, kelvin, colour = light_level(state.attributes)
     return Change(
         at=state.last_changed if state.last_updated is None else state.last_updated,
         state=state.state,
-        brightness=int(brightness) if isinstance(brightness, (int, float)) else None,
-        color_temp_kelvin=int(temp) if isinstance(temp, (int, float)) else None,
+        brightness=brightness,
+        color_temp_kelvin=kelvin,
+        hs=colour,
     )
 
 

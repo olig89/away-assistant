@@ -22,10 +22,18 @@ LIVED_IN_OFF = "off"
 LIVED_IN_PREVIEW = "preview"
 LIVED_IN_ON = "on"
 
+RECORD_OFF = "off"
+RECORD_TOMORROW = "tomorrow"
+RECORD_TODAY = "today"
+
+SOURCE_DAYS_AGO = "days_ago"
+SOURCE_RECORDED = "recorded_day"
+
 # Settings sections (the options form groups its fields in these).
 S_BASICS = "basics"
 S_HEATING = "heating"
 S_AWAY = "while_away"
+S_RETURN = "before_return"
 S_ALERTS = "alerts"
 S_LIVED_IN = "lived_in"
 
@@ -34,6 +42,7 @@ CONF_NOTIFY = "notify_services"
 CONF_PERSONS = "persons"
 CONF_REPORT_TIME = "daily_report_time"
 CONF_LIGHTS_OFF = "lights_off_when_leaving"
+CONF_HIGH_PRIORITY = "high_priority"
 
 # heating
 CONF_THERMOSTATS = "thermostats"
@@ -53,7 +62,16 @@ CONF_PRESET = "away_preset"
 CONF_SWITCHES_OFF = "switches_off"
 CONF_SELECTS = "selects"
 CONF_SELECT_OPTION = "select_option"
+CONF_SELECT_FROM = "select_only_from"
+CONF_PRESET_TEMPERATURE = "away_preset_temperature"
+CONF_NUMBERS = "numbers"
+CONF_NUMBER_VALUE = "number_value"
 CONF_COVERS = "covers"
+
+# before the return
+CONF_CLEAN_START = "clean_start"
+CONF_CLEAN_SENSOR = "clean_sensor"
+CONF_CLEAN_SWITCHES = "clean_switches_off"
 
 # alerts
 CONF_MOTION = "motion_sensors"
@@ -84,6 +102,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         CONF_PERSONS: [],
         CONF_REPORT_TIME: "09:00:00",
         CONF_LIGHTS_OFF: True,
+        CONF_HIGH_PRIORITY: False,
     },
     S_HEATING: {
         CONF_THERMOSTATS: [],
@@ -101,7 +120,12 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         CONF_SWITCHES_OFF: [],
         CONF_SELECTS: [],
         CONF_SELECT_OPTION: "",
+        CONF_SELECT_FROM: "",
+        CONF_NUMBERS: [],
         CONF_COVERS: [],
+    },
+    S_RETURN: {
+        CONF_CLEAN_SWITCHES: [],
     },
     S_ALERTS: {
         CONF_MOTION: [],
@@ -127,6 +151,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
 # Runtime settings shown as entities (kept in the store, not the options).
 DEFAULT_AWAY_TEMP = 17.0
 DEFAULT_WARMUP_HOURS = 48.0
+DEFAULT_PRESET_HOURS = 0.0  # 0: together with the warm-up
 
 COLD_FOR_MIN = 30
 FAULT_FOR_MIN = 5

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -39,6 +39,8 @@ def _status_attrs(m: AwayAssistant) -> dict[str, Any]:
         "return_at": m.data.get("return_at"),
         "saved_setpoints": dict(saved["setpoints"]),
         "saved_presets": dict(saved["presets"]),
+        "saved_preset_temperatures": dict(saved["preset_temperatures"]),
+        "saved_numbers": dict(saved["numbers"]),
         "saved_switches": dict(saved["switches"]),
         "saved_selects": dict(saved["selects"]),
         "lived_in": m.lived_in,
@@ -80,6 +82,25 @@ SENSORS: tuple[AwaySensorDescription, ...] = (
         icon="mdi:radiator",
         value=lambda m: m.plan.start if m.plan else None,
         attrs=_plan_attrs,
+    ),
+    AwaySensorDescription(
+        key="away_since",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:home-export-outline",
+        value=lambda m: m.away_since,
+    ),
+    AwaySensorDescription(
+        key="presets_back",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        icon="mdi:hvac",
+        value=lambda m: m.presets_back_at if m.armed else None,
+    ),
+    AwaySensorDescription(
+        key="recorded_day",
+        device_class=SensorDeviceClass.DATE,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:calendar-check-outline",
+        value=lambda m: date.fromisoformat(m.recorded_day) if m.recorded_day else None,
     ),
     AwaySensorDescription(
         key="coldest_room",
@@ -142,7 +163,7 @@ class AwaySensor(AwayEntity, SensorEntity):
         self.entity_description = description
 
     @property
-    def native_value(self) -> datetime | float | int | str | None:
+    def native_value(self) -> date | datetime | float | int | str | None:
         return self.entity_description.value(self.manager)
 
     @property

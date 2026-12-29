@@ -95,6 +95,9 @@ THERMOSTATS = {"climate.living_room": (22.0, 24.5), "climate.kitchen": (25.0, 25
 async def house(hass: HomeAssistant) -> House:
     await async_setup_component(hass, "homeassistant", {})
     await async_setup_component(hass, "persistent_notification", {})
+    # Loaded first, so that the stand-in services below replace the real ones and not the other way round.
+    for domain in ("switch", "button", "number"):
+        await async_setup_component(hass, domain, {})
     await async_setup_component(
         hass, "input_select", {"input_select": {"heating_schedule": {"name": "Heating schedule", "options": ["normal", "away"], "initial": "normal"}}}
     )
