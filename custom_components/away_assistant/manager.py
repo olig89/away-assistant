@@ -149,6 +149,7 @@ OWN_SETPOINT = ("none", "manual")  # on these the setpoint is the user's; any ot
 BACKUP_MIN_KWH = 0.3
 COVER_RETRIES_PER_DAY = 3
 COVER_CLOSES_IN = timedelta(minutes=5)  # some say "open" until they are shut
+PLACEHOLDER_FOR = timedelta(hours=1)  # shown for longer, a setpoint of 0 is the device's own
 NUMBER_SETTLED = timedelta(minutes=2)  # after a restart a number can show a placeholder for a moment
 REPLAY_PAUSE = timedelta(minutes=60)
 REPLAY_GIVE_UP = 3
@@ -205,6 +206,7 @@ class AwayAssistant:
         self._our_contexts: list[str] = []
         self._paused_until: dict[str, datetime] = {}
         self._told_to_close: dict[str, datetime] = {}
+        self._zero_since: dict[str, datetime] = {}
         self._attempts: dict[str, tuple[Action, int]] = {}
         self._last_preview: list[str] = []
         self.plan: warmup.Plan | None = None
@@ -371,17 +373,45 @@ class AwayAssistant:
 
     @callback
     def _on_renamed(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        """An entity got another id during the trip: what is kept to put back goes with it. If another device then
+        takes the old id, which is still the one in the settings, it gets it back."""
+        new = event.data["entity_id"]
+        renamed = self.data.get("renamed", {})
         if old := event.data.get("old_entity_id"):
-            self._moved(old, event.data["entity_id"])
+            if self._moved(old, new):
+                renamed = {k: new if v == old else v for k, v in renamed.items()} | {old: new}
+                self.data["renamed"] = {k: v for k, v in renamed.items() if k != v}
+        elif event.data["action"] != "create":
+            return
+        was = self.data.get("renamed", {}).get(new)
+        if was and {new, was} & self._chosen() == {new} and not any(new in kind for kind in self._kept()):
+            self._moved(was, new)
+            self.data["renamed"].pop(new)
 
-    def _moved(self, old: str, new: str) -> None:
-        """An entity got another id during the trip: what is kept to put back goes with it."""
-        kept = [*self.saved.values(), self.data.get("home_setpoints", {}), (self.data.get("clean") or {}).get("switches", {})]
-        for kind in (kinds := [k for k in kept if old in k]):
-            kind[new] = kind.pop(old)
+    def _kept(self) -> list[dict[str, Any]]:
+        job = self.data.get("clean") or {}
+        return [*self.saved.values(), self.data.get("home_setpoints", {}), job.get("switches", {})]
+
+    def _moved(self, old: str, new: str) -> bool:
+        kinds = [kind for kind in self._kept() if old in kind]
+        for kind in kinds:
+            value = kind.pop(old)
+            kind.setdefault(new, value)  # what is already kept under that id was saved first
         if kinds:
-            self.log(f"{old} is now {new}: what to put back is kept. Choose it again in the settings")
+            self.data.get("home_unknown", {}).pop(new, None)
+            self.log(f"What to put back for {old} is now kept for {new}. Check that the settings name the right one")
             self.changed()
+        return bool(kinds)
+
+    def _chosen(self) -> set[str]:
+        """Everything in the settings that is put back after a trip."""
+        return {
+            *self.entities(S_HEATING, CONF_THERMOSTATS),
+            *self.entities(S_AWAY, CONF_PRESET_CLIMATES),
+            *self.entities(S_AWAY, CONF_NUMBERS),
+            *self.entities(S_AWAY, CONF_SWITCHES_OFF),
+            *self.entities(S_AWAY, CONF_SELECTS),
+        }
 
     async def async_stop(self) -> None:
         """Stop watching, let a running mode change finish (briefly), and write the store one last time."""
@@ -561,6 +591,8 @@ class AwayAssistant:
     # ----------------------------------------------------------------- runtime settings (entities)
 
     async def async_set_value(self, key: str, value: Any) -> None:
+        if key == "away_temperature" and self.armed:
+            self.data.setdefault("away_temperatures", []).append(self.away_temperature)
         self.data[key] = value
         if key == "lived_in" and value != LIVED_IN_ON:
             self._task(self._replay_lights_off())
@@ -645,18 +677,21 @@ class AwayAssistant:
         return state if state and state.state not in UNAVAILABLE else None
 
     def _climate(self, entity_id: str, *, saving: bool = False) -> State | None:
-        """The state of a climate that really reports. Some show a placeholder for a moment after a restart, a
+        """The state of a climate that really reports. Some show a placeholder for a while after a restart, a
         setpoint of 0: not to be taken as put back, and a command sent now would be lost. Any other setpoint below
-        the device's minimum can be a preset's own. For ``saving`` that one is no use either: it couldn't be set
-        again."""
+        the device's minimum, and a 0 that stays, is a preset's own. For ``saving`` that one is no use either: it
+        couldn't be set again."""
         state = self._usable(entity_id)
         if state is None:
             return None
         target = _float(state.attributes.get("temperature"))
         low = _float(state.attributes.get("min_temp"))
-        if target is None or low is None or target >= low or (target > 0 and not saving):
+        if target is None or target > 0:
+            self._zero_since.pop(entity_id, None)
+        if target is None or low is None or target >= low:
             return state
-        return None
+        real = target > 0 or dt_util.utcnow() - self._zero_since.setdefault(entity_id, dt_util.utcnow()) >= PLACEHOLDER_FOR
+        return state if real and not saving else None
 
     def _left_alone(self, entity_id: str, state: State | None) -> bool:
         """A thermostat that wasn't turned down because it can cool: it has nothing to warm up from."""
@@ -674,12 +709,13 @@ class AwayAssistant:
         now = _float(state.attributes.get("temperature")) if state else None
         return now is not None and target is not None and abs(now - target) <= self._tolerance(entity_id) + 1e-9
 
-    def _away_target(self, entity_id: str) -> float | None:
+    def _away_target(self, entity_id: str, away: float | None = None) -> float | None:
         """The away setpoint for one thermostat: the away temperature, never above its home setpoint, within
         what the thermostat accepts."""
         state = self._state(entity_id)
         home = self.saved["setpoints"].get(entity_id)
-        target = self.away_temperature if home is None else min(self.away_temperature, home)
+        away = self.away_temperature if away is None else away
+        target = away if home is None else min(away, home)
         if state:
             low = _float(state.attributes.get("min_temp"))
             high = _float(state.attributes.get("max_temp"))
@@ -688,6 +724,52 @@ class AwayAssistant:
             if high is not None:
                 target = min(target, high)
         return target
+
+    def _already_down(self, entity_id: str, value: Any, *, at_away: bool) -> bool:
+        """Found during the trip with nothing saved, and turned down already: perhaps by us, under another id. What it
+        was at home can't be told from that, so an away value is never saved as the home one. It stays unknown until
+        someone sets it to something else."""
+        unknown = self.data.setdefault("home_unknown", {})
+        if at_away or unknown.get(entity_id) == value:
+            unknown[entity_id] = value
+            return True
+        unknown.pop(entity_id, None)
+        return False
+
+    def _home_setpoint(self, entity_id: str, now: float) -> float | None:
+        """What to save for a thermostat found during the trip with nothing saved, if that can be told."""
+        used = (self.away_temperature, *self.data.get("away_temperatures", []))
+        at_away = any(self._at(entity_id, self._away_target(entity_id, away)) for away in used)
+        known = self.data.get("home_setpoints", {}).get(entity_id)
+        if at_away and known is not None:
+            return known
+        return None if self._already_down(entity_id, now, at_away=at_away) else now
+
+    def _home_unknown(self) -> list[str]:
+        """The chosen devices that still stand as they were found, already turned down."""
+        chosen, out = self._chosen(), []
+        for entity_id, value in self.data.get("home_unknown", {}).items():
+            state = self._usable(entity_id)
+            attrs = state.attributes if state else {}
+            now = (attrs.get("temperature"), attrs.get("preset_mode"), _float(state.state) if state else None)
+            if entity_id in chosen and (state is None or value in now):
+                out.append(entity_id)
+        return out
+
+    async def _tell_unknown(self) -> None:
+        unknown = self._home_unknown()
+        told = self.data.get("home_unknown_told", [])
+        if not set(unknown) - set(told):
+            return
+        message = (
+            f"Already turned down when first seen on this trip: {', '.join(self._name(e) for e in unknown)}. {NAME} "
+            "can't tell what to put back. Set what you want at home: it is saved, and turned down again until you return."
+        )
+        if gone := [f"{e} ({v})" for kind in ("setpoints", "presets") for e, v in self.saved[kind].items() if e not in self._chosen()]:
+            message += f"\nStill saved, but not in the settings any more: {', '.join(gone)}."
+        if await self.async_notify(f"{NAME}: home setting not known", message, tag="away-unknown"):
+            self.data["home_unknown_told"] = unknown
+        await self.async_save()
 
     async def _set_away_setpoint(self, entity_id: str) -> None:
         target = self._away_target(entity_id)
@@ -713,7 +795,7 @@ class AwayAssistant:
                 continue
             if target is None:
                 unsaved.append(self._name(entity_id))
-            else:
+            elif old == MODE_HOME or (target := self._home_setpoint(entity_id, target)) is not None:
                 saved["setpoints"][entity_id] = target
         unsaved += self._save_presets(leaving=True)[0]
         for entity_id in self.entities(S_AWAY, CONF_SWITCHES_OFF):
@@ -750,7 +832,7 @@ class AwayAssistant:
             for key in (
                 "on_track", "on_track_for", "return_passed_for", "since", "alerted", "power_out",
                 "backup_base", "backup_alerted", "seen_away", "not_home_since", "home_since", "prompted", "last_plan",
-                "cold_rooms", "late_for",
+                "cold_rooms", "late_for", "renamed", "away_temperatures",
             ):
                 self.data.pop(key, None)
             if self.recording != RECORD_OFF:
@@ -893,10 +975,12 @@ class AwayAssistant:
             lines.append(f"{names} on {self.opt(S_AWAY, CONF_PRESET)} until {until}.")
         if left:
             lines.append(f"Not put back yet: {', '.join(self._name(e) for e in left)} (retried every 15 min).")
+        if unknown := self._home_unknown():
+            lines.append(f"Set these yourself, their home setting isn't known: {', '.join(self._name(e) for e in unknown)}.")
         if (coldest := self.coldest()) is not None:
             lines.append(f"Coldest room now {messages.temp(coldest)} °C.")
         lines.append("Alerts stay on until you're home.")
-        await self.async_notify(f"{NAME}: warming up", "\n".join(lines), urgent=bool(left), tag="away-mode")
+        await self.async_notify(f"{NAME}: warming up", "\n".join(lines), urgent=bool(left or unknown), tag="away-mode")
 
     async def _restore_heating(self, *, wait: bool = True) -> list[str]:
         """Put the saved room setpoints back. One only counts as restored (and leaves the store) once the
@@ -931,9 +1015,11 @@ class AwayAssistant:
         return _float(self.opt(S_AWAY, CONF_NUMBER_VALUE))
 
     def _rooms_by_preset(self) -> set[str]:
-        """Chosen both as a thermostat and as a preset device (settings from before 0.2.1): a room, so it goes back
-        with the heating and not later with the ventilation."""
-        return {*self.entities(S_HEATING, CONF_THERMOSTATS)} & {*self.entities(S_AWAY, CONF_PRESET_CLIMATES)}
+        """Thermostats that were turned down by their preset, because they are (or were when we left) chosen as a
+        preset device too, as settings from before 0.2.1 allow: rooms, so they go back with the heating and not later
+        with the ventilation."""
+        by_preset = {*self.entities(S_AWAY, CONF_PRESET_CLIMATES), *self.saved["presets"], *self.saved["preset_temperatures"]}
+        return {*self.entities(S_HEATING, CONF_THERMOSTATS)} & by_preset
 
     def _number_settled(self, entity_id: str) -> bool:
         state = self._usable(entity_id)
@@ -949,15 +1035,22 @@ class AwayAssistant:
         for entity_id in self.entities(S_AWAY, CONF_PRESET_CLIMATES):
             if entity_id in saved["presets"]:
                 continue
-            state = self._climate(entity_id, saving=True)
+            state = self._climate(entity_id)
             current = state.attributes.get("preset_mode") if state else None
-            if not current:
+            can_set = self._climate(entity_id, saving=True) is not None
+            if not current or (current.casefold() in OWN_SETPOINT and not can_set):
                 missing.append(self._name(entity_id))
                 continue
+            was_room = entity_id in saved["setpoints"]  # it was a thermostat in the settings when we left
+            at_away = not leaving and current == self.opt(S_AWAY, CONF_PRESET)
+            if not was_room and self._already_down(entity_id, current, at_away=at_away):
+                continue
             saved["presets"][entity_id] = current
-            home = _float(state.attributes.get("temperature"))
+            home = _float(state.attributes.get("temperature")) if can_set else None
+            home = saved["setpoints"].pop(entity_id, home)
             keep = (
-                self._preset_temperature() is not None
+                was_room
+                or self._preset_temperature() is not None
                 or current.casefold() in OWN_SETPOINT
                 or entity_id in self.entities(S_HEATING, CONF_THERMOSTATS)
             )
@@ -969,7 +1062,7 @@ class AwayAssistant:
             value = _float(s.state) if (s := self._state(entity_id)) else None
             if value is None or not (leaving or self._number_settled(entity_id)):
                 missing.append(self._name(entity_id))
-            else:
+            elif not self._already_down(entity_id, value, at_away=not leaving and self._number_at(entity_id, self._number_value())):
                 saved["numbers"][entity_id] = value
         return missing, len(self._presets_left()) != before
 
@@ -1399,7 +1492,11 @@ class AwayAssistant:
             message += f"\nNot put back yet: {', '.join(left)} (retried every 15 min)."
         if gone:
             message += f"\nNo longer in Home Assistant, so not put back: {', '.join(gone)}."
-        await self.async_notify(f"{NAME}: welcome home", message, urgent=bool(left or gone), tag="away-mode")
+        if unknown := self._home_unknown():
+            message += f"\nSet these yourself, their home setting isn't known: {', '.join(self._name(e) for e in unknown)}."
+        self.data.pop("home_unknown", None)
+        self.data.pop("home_unknown_told", None)
+        await self.async_notify(f"{NAME}: welcome home", message, urgent=bool(left or gone or unknown), tag="away-mode")
 
     def _drop_deleted(self) -> list[str]:
         """Forget what was deleted during the trip: it can never be put back."""
@@ -1408,13 +1505,7 @@ class AwayAssistant:
     def _deleted(self, kept: dict[str, Any]) -> list[str]:
         """What was deleted both from Home Assistant and from the settings. Anything still chosen may only have
         failed to load."""
-        chosen = {
-            *self.entities(S_HEATING, CONF_THERMOSTATS),
-            *self.entities(S_AWAY, CONF_PRESET_CLIMATES),
-            *self.entities(S_AWAY, CONF_NUMBERS),
-            *self.entities(S_AWAY, CONF_SWITCHES_OFF),
-            *self.entities(S_AWAY, CONF_SELECTS),
-        }
+        chosen = self._chosen()
         registry = er.async_get(self.hass)
         return [
             e for e in kept if e not in chosen and self._state(e) is None and registry.async_get(e) is None
@@ -1428,22 +1519,24 @@ class AwayAssistant:
             state = self._climate(entity_id, saving=True)
             if entity_id in saved or state is None or self._cools(state):
                 continue
-            if entity_id in self.entities(S_AWAY, CONF_PRESET_CLIMATES):
+            if entity_id in self._rooms_by_preset():
                 continue  # goes by its preset
             target = _float(state.attributes.get("temperature"))
-            if len(gone := self._deleted(saved)) == 1 and self._at(entity_id, self._away_target(entity_id)):
-                self._moved(gone[0], entity_id)  # the same thermostat under another id, already turned down
-                continue
-            if target is not None:  # unavailable when we left, back now
+            if target is not None and (target := self._home_setpoint(entity_id, target)) is not None:
+                # unavailable when we left, back now
                 saved[entity_id] = target
                 self.data.setdefault("home_setpoints", {}).setdefault(entity_id, target)
                 await self.async_save()
                 self.log(f"{self._name(state.entity_id)} is back: saved {target:g} and turned down")
         for entity_id in list(saved):
             state = self._state(entity_id)
-            if state is None or state.state in UNAVAILABLE or self._cools(state):
+            if state is None or state.state in UNAVAILABLE:
                 continue
-            if not self._at(entity_id, self._away_target(entity_id)):
+            at_away = self._at(entity_id, self._away_target(entity_id))
+            if self._cools(state):
+                if at_away and not self._at(entity_id, saved[entity_id]):  # it would cool down to the away temperature
+                    await self._call("climate", "set_temperature", {ATTR_ENTITY_ID: entity_id, "temperature": saved[entity_id]})
+            elif not at_away:
                 await self._set_away_setpoint(entity_id)
 
     # ----------------------------------------------------------------- pre-flight
@@ -1536,6 +1629,8 @@ class AwayAssistant:
             await self._check_on_track(now)
             await self._check_daily_report(now)
         await self._check_late(now)
+        if self.lived_in != LIVED_IN_ON:
+            await self._replay_lights_off()  # any that didn't answer when it was switched off
         if self.lived_in != LIVED_IN_OFF:
             await self.async_replay(now)
 
@@ -1549,6 +1644,7 @@ class AwayAssistant:
                 if self._save_presets()[1]:
                     await self.async_save()
                 await self._hold_presets()
+                await self._tell_unknown()
         elif self.mode == MODE_COMING_HOME:
             if every_15 or (self.saved["setpoints"] and now - dt_util.as_local(self._started) < STARTUP_GRACE):
                 await self._restore_heating(wait=False)
@@ -1784,6 +1880,7 @@ class AwayAssistant:
         tolerance = float(self.opt(S_HEATING, CONF_ON_TRACK_TOLERANCE))
         behind: list[tuple[str, float, float]] = []
         unknown: list[str] = []
+        not_known = self._home_unknown()
         for entity_id in thermostats:
             state = self._climate(entity_id)
             current = _float(state.attributes.get("current_temperature")) if state else None
@@ -1791,7 +1888,9 @@ class AwayAssistant:
             target = self.data.get("home_setpoints", {}).get(entity_id, not_back.get(entity_id))
             if target is None and state:
                 target = _float(state.attributes.get("temperature"))
-            if current is None or target is None:
+            if entity_id in not_known:
+                unknown.append(f"{self._name(entity_id)} (home setting not known)")
+            elif current is None or target is None:
                 unknown.append(self._name(entity_id))
             elif current < target - tolerance or entity_id in not_back:
                 behind.append((self._name(entity_id), current, target))
@@ -2290,7 +2389,11 @@ class AwayAssistant:
     def _on_replay_entity(self, event: Event[EventStateChangedData]) -> None:
         """Someone (or another automation) changed a replayed entity: leave it alone for an hour."""
         new = event.data["new_state"]
-        if not self.armed or new is None or self.lived_in != LIVED_IN_ON:
+        if not self.armed or new is None:
+            return
+        if new.state == "off" and new.entity_id in (on := self.data.get("replay_on", [])):
+            on.remove(new.entity_id)  # whoever did it: on again, it is theirs
+        if self.lived_in != LIVED_IN_ON:
             return
         context = new.context
         if context.id in self._our_contexts or (context.parent_id and context.parent_id in self._our_contexts):
@@ -2407,19 +2510,24 @@ class AwayAssistant:
                 if await self._apply(action):
                     on = self.data.setdefault("replay_on", [])
                     if action.turn_on and action.entity_id not in on:
-                        on.append(action.entity_id)
-                    elif not action.turn_on and action.entity_id in on:
-                        on.remove(action.entity_id)
+                        on.append(action.entity_id)  # off again: _on_replay_entity takes it off the list
             self.changed()
 
     async def _replay_lights_off(self) -> None:
-        """The replay ended while away: nobody is there to turn off what it left on."""
-        on = self.data.pop("replay_on", [])
-        if not on or not self.armed or self.anyone_home():
+        """The replay ended while away: nobody is there to turn off what it left on. A light stays on the list until it
+        reads off, so one that didn't answer is tried again the next minute."""
+        on = self.data.get("replay_on", [])
+        if not on:
             return
-        for entity_id in on:
-            if (s := self._state(entity_id)) and s.state == STATE_ON:
+        if not self.armed or self.anyone_home():
+            self.data.pop("replay_on")
+            self.changed()
+            return
+        for entity_id in list(on):
+            if (s := self._usable(entity_id)) and s.state == STATE_ON:
                 await self._apply(Action(entity_id, turn_on=False))
+            if (s := self._usable(entity_id)) and s.state != STATE_ON and entity_id in on:
+                on.remove(entity_id)
         self.changed()
 
     async def _apply(self, action: Action) -> bool:

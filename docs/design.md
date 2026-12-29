@@ -78,14 +78,20 @@ Configured in settings, all optional:
   order preset, temperature, number: a preset can bring its own setpoint.
   A device that couldn't be saved (not reporting when you left) is left alone and named in the message; a
   ventilation unit is saved and set when it comes back. A target of 0 below the device's own minimum is a placeholder
-  shown before its first reading, so it counts as not reporting. Any other target below the minimum can be a preset's
-  own: it is changed as usual, but never saved as a home value, since it couldn't be set again. A number that changed
+  shown before its first reading, so it counts as not reporting until it has shown it for an hour. Any other target
+  below the minimum can be a preset's own: it is changed as usual, but never saved as a home value, since it couldn't
+  be set again (a home preset that brings such a target is saved without it). A number that changed
   in the last 2 minutes can be a placeholder too, except at the moment of leaving.
   Without an away target, the home setpoint is still saved if the home preset is `none` or `manual` (others bring
   their own), and set again once the preset is back. A device can be a thermostat or a preset device, not both; in
-  older settings where it is both, it goes by its preset and is put back with the thermostats.
-- An entity renamed during the trip keeps what was saved for it. So does a thermostat that comes back under another
-  id, if it is the only one missing and stands at the away temperature.
+  older settings where it is both, it goes by its preset and is put back with the thermostats. One moved from one
+  list to the other during the trip keeps what was saved for it.
+- An entity renamed during the trip keeps what was saved for it. If another device then takes the old id, and that id
+  is the one in the settings, it gets the saved values.
+- An away value is never saved as a home one. A climate device or number found during the trip with nothing saved, and
+  already at its away value (say a thermostat paired again under another id), is left alone and named in a message, in
+  the on-track check and on Home. Set to something else, that is saved and it is turned down again.
+- A thermostat switched to cooling during the trip gets its home setpoint back, so it doesn't cool to the away one.
 - Switches / automations / input booleans to turn **off** while away; put back on Home.
 - Selects to set to an option while away (e.g. a motion-lighting integration's per-room mode), all of them or
   only those on a given option when you leave; put back on Home.
@@ -133,7 +139,8 @@ recorder's history through Home Assistant's history API (the recorder must keep 
   differs (on/off; brightness differing by more than ~10 %; colour temperature differing by more than 200 K).
   A missed minute or a restart just catches up. A light that doesn't answer three times is tried every 15 minutes.
 - It stops at the return time, or as soon as someone is home. Switched to Off or Preview while away, it turns off the
-  lights it had turned on; so it does an hour after the return time if nobody has been seen arriving.
+  lights it had turned on; so it does an hour after the return time if nobody has been seen arriving. One that doesn't
+  answer is tried again every minute. One that has been off since, whoever did it, is no longer the replay's.
 - A light unavailable for more than 5 minutes that day counts as switched off at the wall.
 - `shift` is a random offset in ±M minutes, picked once per day, so the week doesn't repeat to the minute.
 - Entities in an area carrying the configured label are skipped (switch a room out by labelling its area).
