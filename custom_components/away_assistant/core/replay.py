@@ -19,6 +19,8 @@ UNAVAILABLE = ("unavailable", "unknown")
 # Differences smaller than these are left alone, so a light that drifts a little isn't nudged every minute.
 BRIGHTNESS_TOLERANCE = 26  # of 255, about 10 %
 COLOR_TEMP_TOLERANCE_K = 200
+HUE_TOLERANCE = 10  # degrees
+SATURATION_TOLERANCE = 10  # percent
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,7 @@ class Change:
     state: str
     brightness: int | None = None
     color_temp_kelvin: int | None = None
+    hs: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -38,6 +41,8 @@ class Actual:
     state: str
     brightness: int | None = None
     color_temp_kelvin: int | None = None
+    hs: tuple[float, float] | None = None
+    has_color_temp: bool = True  # a colour-only light never reports a colour temperature back
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,7 @@ class Action:
     turn_on: bool
     brightness: int | None = None
     color_temp_kelvin: int | None = None
+    hs: tuple[float, float] | None = None
 
     def describe(self) -> str:
         if not self.turn_on:
@@ -57,6 +63,8 @@ class Action:
             extra.append(f"{round(self.brightness / 2.55)} %")
         if self.color_temp_kelvin is not None:
             extra.append(f"{self.color_temp_kelvin} K")
+        if self.hs is not None:
+            extra.append(f"hue {self.hs[0]:.0f}, {self.hs[1]:.0f} %")
         return f"{self.entity_id} on" + (f" ({', '.join(extra)})" if extra else "")
 
 
@@ -81,6 +89,15 @@ def normalise(state: str, unavailable_as_off: bool = True) -> str | None:
     if state in UNAVAILABLE:
         return OFF if unavailable_as_off else None
     return None
+
+
+def hs_differs(want: tuple[float, float], now: tuple[float, float] | None) -> bool:
+    if now is None:
+        return True
+    hue = abs(want[0] - now[0]) % 360
+    # Hue means little on a colour that is nearly white.
+    hue_off = min(hue, 360 - hue) > HUE_TOLERANCE and max(want[1], now[1]) > SATURATION_TOLERANCE
+    return hue_off or abs(want[1] - now[1]) > SATURATION_TOLERANCE
 
 
 def plan_actions(
@@ -108,18 +125,29 @@ def plan_actions(
                 actions.append(Action(entity_id, turn_on=False))
             continue
         if now.state != ON:
-            actions.append(Action(entity_id, True, change.brightness, change.color_temp_kelvin))
+            actions.append(Action(entity_id, True, change.brightness, change.color_temp_kelvin, change.hs))
             continue
         bright = change.brightness
         temp = change.color_temp_kelvin
         bright_off = bright is not None and (
             now.brightness is None or abs(now.brightness - bright) > BRIGHTNESS_TOLERANCE
         )
-        temp_off = temp is not None and (
-            now.color_temp_kelvin is None or abs(now.color_temp_kelvin - temp) > COLOR_TEMP_TOLERANCE_K
+        temp_off = (
+            temp is not None
+            and now.has_color_temp
+            and (now.color_temp_kelvin is None or abs(now.color_temp_kelvin - temp) > COLOR_TEMP_TOLERANCE_K)
         )
-        if bright_off or temp_off:
-            actions.append(Action(entity_id, True, bright if bright_off else None, temp if temp_off else None))
+        hs_off = change.hs is not None and hs_differs(change.hs, now.hs)
+        if bright_off or temp_off or hs_off:
+            actions.append(
+                Action(
+                    entity_id,
+                    True,
+                    bright if bright_off else None,
+                    temp if temp_off else None,
+                    change.hs if hs_off else None,
+                )
+            )
     return actions
 
 

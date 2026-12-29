@@ -1,0 +1,12 @@
+import_day:
+  fields:
+    day:
+      required: true
+      example: "2026-05-14"
+      selector:
+        date:
+    lights:
+      required: true
+      example: '{"light.lamp": [["2026-05-14T00:00:00", "off", null, null], ["2026-05-14T18:30:00", "on", 180, 2700]]}'
+      selector:
+        object:

@@ -15,11 +15,15 @@ from .const import (
     CONF_APPLIANCES,
     CONF_BACKUP_ENERGY,
     CONF_BATTERY_IGNORE,
+    CONF_CLEAN_SENSOR,
+    CONF_CLEAN_START,
+    CONF_CLEAN_SWITCHES,
     CONF_COLD,
     CONF_CONNECTIVITY,
     CONF_COVERS,
     CONF_DOORS,
     CONF_FAULTS,
+    CONF_HIGH_PRIORITY,
     CONF_HOLD,
     CONF_HOT,
     CONF_HOT_SENSORS,
@@ -28,6 +32,8 @@ from .const import (
     CONF_MIN_HOURS,
     CONF_MOTION,
     CONF_NOTIFY,
+    CONF_NUMBER_VALUE,
+    CONF_NUMBERS,
     CONF_ON_TRACK_HOURS,
     CONF_ON_TRACK_TOLERANCE,
     CONF_OUTDOOR,
@@ -35,12 +41,14 @@ from .const import (
     CONF_POWER,
     CONF_PRESET,
     CONF_PRESET_CLIMATES,
+    CONF_PRESET_TEMPERATURE,
     CONF_RATE_GUESS,
     CONF_REPLAY,
     CONF_REPLAY_DAYS,
     CONF_REPLAY_SHIFT,
     CONF_REPORT_EXTRAS,
     CONF_REPORT_TIME,
+    CONF_SELECT_FROM,
     CONF_SELECT_OPTION,
     CONF_SELECTS,
     CONF_SKIP_LABEL,
@@ -58,6 +66,7 @@ from .const import (
     S_BASICS,
     S_HEATING,
     S_LIVED_IN,
+    S_RETURN,
     setting,
 )
 
@@ -70,9 +79,10 @@ def _entities(domain: str | list[str], *, multiple: bool = True, device_class: s
 
 
 def _number(low: float, high: float, step: float, unit: str | None = None) -> sel.NumberSelector:
-    return sel.NumberSelector(
-        sel.NumberSelectorConfig(min=low, max=high, step=step, unit_of_measurement=unit, mode=sel.NumberSelectorMode.BOX)
-    )
+    config = sel.NumberSelectorConfig(min=low, max=high, step=step, mode=sel.NumberSelectorMode.BOX)
+    if unit:
+        config["unit_of_measurement"] = unit
+    return sel.NumberSelector(config)
 
 
 def _field(options: dict[str, Any], sect: str, key: str, *, required: bool = False) -> vol.Marker:
@@ -103,6 +113,7 @@ def build_schema(hass: HomeAssistant, options: dict[str, Any]) -> vol.Schema:
             _field(o, S_BASICS, CONF_PERSONS): _entities("person"),
             _field(o, S_BASICS, CONF_REPORT_TIME, required=True): sel.TimeSelector(),
             _field(o, S_BASICS, CONF_LIGHTS_OFF, required=True): sel.BooleanSelector(),
+            _field(o, S_BASICS, CONF_HIGH_PRIORITY, required=True): sel.BooleanSelector(),
         }
     )
     heating = vol.Schema(
@@ -123,10 +134,21 @@ def build_schema(hass: HomeAssistant, options: dict[str, Any]) -> vol.Schema:
         {
             _field(o, S_AWAY, CONF_PRESET_CLIMATES): _entities("climate"),
             _field(o, S_AWAY, CONF_PRESET): sel.TextSelector(),
+            _field(o, S_AWAY, CONF_PRESET_TEMPERATURE): _number(5, 30, 0.5, "°C"),
+            _field(o, S_AWAY, CONF_NUMBERS): _entities(["number", "input_number"]),
+            _field(o, S_AWAY, CONF_NUMBER_VALUE): _number(-100000, 100000, 0.01),
             _field(o, S_AWAY, CONF_SWITCHES_OFF): _entities(["switch", "automation", "input_boolean", "fan"]),
             _field(o, S_AWAY, CONF_SELECTS): _entities(["select", "input_select"]),
             _field(o, S_AWAY, CONF_SELECT_OPTION): sel.TextSelector(),
+            _field(o, S_AWAY, CONF_SELECT_FROM): sel.TextSelector(),
             _field(o, S_AWAY, CONF_COVERS): _entities("cover"),
+        }
+    )
+    before_return = vol.Schema(
+        {
+            _field(o, S_RETURN, CONF_CLEAN_START): _entities(["button", "input_button", "script", "scene"], multiple=False),
+            _field(o, S_RETURN, CONF_CLEAN_SENSOR): _entities(["binary_sensor", "input_boolean"], multiple=False),
+            _field(o, S_RETURN, CONF_CLEAN_SWITCHES): _entities(["switch", "input_boolean"]),
         }
     )
     alerts = vol.Schema(
@@ -161,6 +183,7 @@ def build_schema(hass: HomeAssistant, options: dict[str, Any]) -> vol.Schema:
             vol.Required(S_BASICS): section(basics, {"collapsed": False}),
             vol.Required(S_HEATING): section(heating, {"collapsed": True}),
             vol.Required(S_AWAY): section(away, {"collapsed": True}),
+            vol.Required(S_RETURN, default={}): section(before_return, {"collapsed": True}),
             vol.Required(S_ALERTS): section(alerts, {"collapsed": True}),
             vol.Required(S_LIVED_IN): section(lived_in, {"collapsed": True}),
         }
@@ -177,6 +200,11 @@ def validate(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, str]:
         errors[S_AWAY] = "select_option_missing"
     if away.get(CONF_PRESET_CLIMATES) and not away.get(CONF_PRESET):
         errors[S_AWAY] = "preset_missing"
+    if away.get(CONF_NUMBERS) and away.get(CONF_NUMBER_VALUE) is None:
+        errors[S_AWAY] = "number_value_missing"
+    before = data.get(S_RETURN, {})
+    if before.get(CONF_CLEAN_START) and not (before.get(CONF_CLEAN_SENSOR) or data.get(S_ALERTS, {}).get(CONF_VACUUM)):
+        errors[S_RETURN] = "clean_needs_vacuum"
     return errors
 
 

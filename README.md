@@ -19,18 +19,31 @@ warms it back up in time for your return, and tells you what it did.
 
 - **Mode:** `select.away_assistant_mode` is Home, Away or Coming home. Nothing else arms or disarms.
 - **Away:** saves each thermostat's setpoint and sets the away temperature (never above a room's own
-  setpoint); switches chosen climate devices to a preset, turns chosen switches and automations off, sets
-  chosen selects to an option; closes chosen covers; turns lights off. Everything is saved first and put back
+  setpoint); switches chosen climate devices to a preset (and a target temperature), sets chosen numbers to a
+  value, turns chosen switches and automations off, sets chosen selects to an option (all of them, or only
+  those on a given one); closes chosen covers; turns lights off. Everything is saved first and put back
   later. You get a ✓/✗ report of each step, read back from the devices.
 - **Warm-up:** fixed hours before the return, or **calculated** from a model of your house:
   `dT/dt = a − (T − T_out)/τ`. The time constant τ is measured from the cooling while you're away, the heating
   rate `a` from each warm-up, and the hourly forecast gives the outdoor temperature. The room with the largest
   shortfall decides the start. An on-track check before the return lists any room that's behind.
+- **Ventilation later than the heating:** presets, their target and the numbers can go back a set number of
+  hours before the return instead of with the warm-up, so a ventilation unit's own electric heater doesn't help
+  warm an empty house. Coming home early puts them back at once. If a unit's holiday timer runs out while
+  you're away, its preset is set again.
+- **Clean before the return:** when the warm-up starts and nobody is home, press a button or run a script that
+  starts the robot vacuum, with its do not disturb off for the duration. You're told when it starts, finishes
+  or fails.
 - **Alerts** (only while away): movement and doors (ignoring the robot vacuum, held after each alert), too
   cold, heat-source faults, an electric backup heater using energy, too hot, power cuts (UPS), connectivity,
   covers opening, sensors that stop reporting. A daily "house is fine" report.
-- **Lived-in lights:** replays what chosen lights and switches did N days ago (default 7), from the recorder's
-  history. Off, Preview (logs what it would do) or On. Rooms are switched out by labelling their area.
+- **Lived-in lights:** replays what chosen lights and switches did N days ago (default 7) from the recorder's
+  history, or **a day you recorded**. Off, Preview (logs what it would do) or On. Rooms are switched out by
+  labelling their area.
+- **Record a lived-in day:** choose Record tomorrow, and the whole of the next day is kept in the integration's
+  own store with each light's brightness and colour, which Home Assistant's recorder doesn't keep. It is
+  replayed every day you're away, moved by a few minutes each day. `away_assistant.import_day` takes a day
+  recorded elsewhere.
 - **Arrivals:** during Coming home a phone at home for 10 min switches to Home; during Away it only asks, with
   a "We're home" button on the notification.
 - **Pre-flight check:** open covers, appliances mid-cycle, the vacuum out, low batteries, sensors not reporting,

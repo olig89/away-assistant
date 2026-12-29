@@ -5,10 +5,14 @@ The decisions live in ``core/`` (no Home Assistant imports); ``manager.py`` runs
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
+import voluptuous as vol
+
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
 from .manager import AwayAssistant
@@ -20,10 +24,33 @@ PLATFORMS = [
     Platform.NUMBER,
     Platform.SELECT,
     Platform.SENSOR,
+    Platform.SWITCH,
 ]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 type AwayAssistantConfigEntry = ConfigEntry[AwayAssistant]
+
+
+SERVICE_IMPORT_DAY = "import_day"
+IMPORT_DAY_SCHEMA = vol.Schema(
+    {
+        vol.Required("day"): vol.All(cv.date, lambda d: d.isoformat()),
+        vol.Required("lights"): {cv.entity_id: list},
+    }
+)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async def import_day(call: ServiceCall) -> ServiceResponse:
+        entries = [e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED]
+        if not entries:
+            raise ServiceValidationError("Away Assistant isn't set up")
+        return await entries[0].runtime_data.async_import_day(call.data["day"], call.data["lights"])
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_IMPORT_DAY, import_day, schema=IMPORT_DAY_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+    )
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AwayAssistantConfigEntry) -> bool:
@@ -48,7 +75,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: AwayAssistantConfigEntr
     store: Store[dict] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
     data = await store.async_load() or {}
     saved = data.get("saved", {})
-    held = [f"{entity_id} → {value}" for kind in saved.values() for entity_id, value in kind.items()]
+    kinds = [*saved.values(), (data.get("clean") or {}).get("switches", {})]
+    held = [f"{entity_id} → {value}" for kind in kinds for entity_id, value in kind.items()]
     if held:
         from homeassistant.components import persistent_notification
 
@@ -59,6 +87,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: AwayAssistantConfigEntr
             f"{DOMAIN}_removed",
         )
     await store.async_remove()
+    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.day").async_remove()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: AwayAssistantConfigEntry) -> bool:

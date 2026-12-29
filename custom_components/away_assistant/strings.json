@@ -12,13 +12,15 @@
               "notify_services": "Notify services",
               "persons": "People",
               "daily_report_time": "Daily report time",
-              "lights_off_when_leaving": "Turn lights off when leaving"
+              "lights_off_when_leaving": "Turn lights off when leaving",
+              "high_priority": "High priority for every message"
             },
             "data_description": {
               "notify_services": "Every message goes to all of these (for example notify.mobile_app_your_phone).",
               "persons": "A phone arriving home during Coming home switches to Home after 10 min; during Away it only asks.",
               "daily_report_time": "While away, a 'house is fine' message at this time every day.",
-              "lights_off_when_leaving": "Every light that is on (not light groups) is turned off on Away."
+              "lights_off_when_leaving": "Every light that is on (not light groups) is turned off on Away.",
+              "high_priority": "Off: only urgent ones. High priority reaches a sleeping phone at once."
             }
           },
           "heating": {
@@ -55,18 +57,40 @@
             "data": {
               "preset_climates": "Climate devices to switch preset",
               "away_preset": "Preset while away",
+              "away_preset_temperature": "Target temperature while away",
+              "numbers": "Numbers to change while away",
+              "number_value": "Value while away",
               "switches_off": "Turn off while away",
               "selects": "Selects to change while away",
               "select_option": "Option while away",
+              "select_only_from": "Only if it is on",
               "covers": "Covers to close and keep closed"
             },
             "data_description": {
-              "preset_climates": "For example a ventilation unit. Put back at warm-up.",
+              "preset_climates": "For example a ventilation unit. Put back at warm-up, or later: see Presets back before return on the device.",
               "away_preset": "For example holiday or away.",
+              "away_preset_temperature": "Set on the devices above together with the preset. Empty: their target is left alone.",
+              "numbers": "For example how far the air may drop below its target before a ventilation unit's own heater starts. Put back together with the presets.",
+              "number_value": "The value every chosen number is set to while away.",
               "switches_off": "Switches, automations, input booleans or fans turned off while away and put back on Home.",
               "selects": "Put back on Home.",
               "select_option": "The option every chosen select is set to while away.",
+              "select_only_from": "Change only the selects on this option when you leave, for example live. Empty: all of them.",
               "covers": "Closed on Away; if one opens it is closed again (up to 3 times a day) and you're told."
+            }
+          },
+          "before_return": {
+            "name": "Clean before the return",
+            "description": "Runs once when Coming home starts, if nobody is home and the robot vacuum is docked. You're told when it starts, finishes or fails.",
+            "data": {
+              "clean_start": "Starts the clean",
+              "clean_sensor": "Cleaning sensor",
+              "clean_switches_off": "Turn off during the clean"
+            },
+            "data_description": {
+              "clean_start": "A button, script or scene, for example the robot's own routine button.",
+              "clean_sensor": "On while it is cleaning. Empty: the state of the robot vacuum chosen under Alerts.",
+              "clean_switches_off": "For example the robot's do not disturb. Put back when the clean ends, however it ends."
             }
           },
           "alerts": {
@@ -101,7 +125,7 @@
           },
           "lived_in": {
             "name": "Lived-in lights",
-            "description": "Replays what these did N days ago. Set Lived-in lights on the device to Preview first to check it.",
+            "description": "Replays what these did N days ago, or a day you recorded. Set Lived-in lights on the device to Preview first to check it.",
             "data": {
               "replay_entities": "Lights and switches to replay",
               "replay_days": "Replay from this many days ago",
@@ -110,7 +134,7 @@
             },
             "data_description": {
               "replay_entities": "Only choose switches that are safe to switch on unattended (no heaters or kettles).",
-              "replay_days": "The recorder must keep more days than this (its default is 10).",
+              "replay_days": "The recorder must keep more days than this (its default is 10). A day spent away is skipped for one N days earlier, if the recorder still has it.",
               "replay_shift_minutes": "Up to this many minutes earlier or later, a new shift each day at 04:00.",
               "skip_label": "Label an area to switch its lights out of the replay."
             }
@@ -121,7 +145,9 @@
     "error": {
       "unknown_notify": "One of the notify services doesn't exist.",
       "select_option_missing": "Choose the option the selects are set to while away.",
-      "preset_missing": "Choose the preset to use while away."
+      "preset_missing": "Choose the preset to use while away.",
+      "number_value_missing": "Choose the value the numbers are set to while away.",
+      "clean_needs_vacuum": "Choose a cleaning sensor, or a robot vacuum under Alerts, so the clean can be followed."
     },
     "abort": {
       "single_instance_allowed": "Away Assistant is already set up."
@@ -140,13 +166,15 @@
               "notify_services": "Notify services",
               "persons": "People",
               "daily_report_time": "Daily report time",
-              "lights_off_when_leaving": "Turn lights off when leaving"
+              "lights_off_when_leaving": "Turn lights off when leaving",
+              "high_priority": "High priority for every message"
             },
             "data_description": {
               "notify_services": "Every message goes to all of these (for example notify.mobile_app_your_phone).",
               "persons": "A phone arriving home during Coming home switches to Home after 10 min; during Away it only asks.",
               "daily_report_time": "While away, a 'house is fine' message at this time every day.",
-              "lights_off_when_leaving": "Every light that is on (not light groups) is turned off on Away."
+              "lights_off_when_leaving": "Every light that is on (not light groups) is turned off on Away.",
+              "high_priority": "Off: only urgent ones. High priority reaches a sleeping phone at once."
             }
           },
           "heating": {
@@ -183,18 +211,40 @@
             "data": {
               "preset_climates": "Climate devices to switch preset",
               "away_preset": "Preset while away",
+              "away_preset_temperature": "Target temperature while away",
+              "numbers": "Numbers to change while away",
+              "number_value": "Value while away",
               "switches_off": "Turn off while away",
               "selects": "Selects to change while away",
               "select_option": "Option while away",
+              "select_only_from": "Only if it is on",
               "covers": "Covers to close and keep closed"
             },
             "data_description": {
-              "preset_climates": "For example a ventilation unit. Put back at warm-up.",
+              "preset_climates": "For example a ventilation unit. Put back at warm-up, or later: see Presets back before return on the device.",
               "away_preset": "For example holiday or away.",
+              "away_preset_temperature": "Set on the devices above together with the preset. Empty: their target is left alone.",
+              "numbers": "For example how far the air may drop below its target before a ventilation unit's own heater starts. Put back together with the presets.",
+              "number_value": "The value every chosen number is set to while away.",
               "switches_off": "Switches, automations, input booleans or fans turned off while away and put back on Home.",
               "selects": "Put back on Home.",
               "select_option": "The option every chosen select is set to while away.",
+              "select_only_from": "Change only the selects on this option when you leave, for example live. Empty: all of them.",
               "covers": "Closed on Away; if one opens it is closed again (up to 3 times a day) and you're told."
+            }
+          },
+          "before_return": {
+            "name": "Clean before the return",
+            "description": "Runs once when Coming home starts, if nobody is home and the robot vacuum is docked. You're told when it starts, finishes or fails.",
+            "data": {
+              "clean_start": "Starts the clean",
+              "clean_sensor": "Cleaning sensor",
+              "clean_switches_off": "Turn off during the clean"
+            },
+            "data_description": {
+              "clean_start": "A button, script or scene, for example the robot's own routine button.",
+              "clean_sensor": "On while it is cleaning. Empty: the state of the robot vacuum chosen under Alerts.",
+              "clean_switches_off": "For example the robot's do not disturb. Put back when the clean ends, however it ends."
             }
           },
           "alerts": {
@@ -229,7 +279,7 @@
           },
           "lived_in": {
             "name": "Lived-in lights",
-            "description": "Replays what these did N days ago. Set Lived-in lights on the device to Preview first to check it.",
+            "description": "Replays what these did N days ago, or a day you recorded. Set Lived-in lights on the device to Preview first to check it.",
             "data": {
               "replay_entities": "Lights and switches to replay",
               "replay_days": "Replay from this many days ago",
@@ -238,7 +288,7 @@
             },
             "data_description": {
               "replay_entities": "Only choose switches that are safe to switch on unattended (no heaters or kettles).",
-              "replay_days": "The recorder must keep more days than this (its default is 10).",
+              "replay_days": "The recorder must keep more days than this (its default is 10). A day spent away is skipped for one N days earlier, if the recorder still has it.",
               "replay_shift_minutes": "Up to this many minutes earlier or later, a new shift each day at 04:00.",
               "skip_label": "Label an area to switch its lights out of the replay."
             }
@@ -276,6 +326,21 @@
           "preview": "Preview (log only)",
           "on": "On"
         }
+      },
+      "replay_source": {
+        "name": "Lived-in lights replay",
+        "state": {
+          "days_ago": "Days ago",
+          "recorded_day": "Recorded day"
+        }
+      },
+      "recording": {
+        "name": "Record a lived-in day",
+        "state": {
+          "off": "Off",
+          "tomorrow": "Record tomorrow",
+          "today": "Recording today"
+        }
       }
     },
     "datetime": {
@@ -289,6 +354,9 @@
       },
       "warmup_hours": {
         "name": "Warm-up hours"
+      },
+      "preset_hours": {
+        "name": "Presets back before return"
       }
     },
     "button": {
@@ -330,6 +398,36 @@
       },
       "heating_rate": {
         "name": "Heating rate"
+      },
+      "away_since": {
+        "name": "Away since"
+      },
+      "presets_back": {
+        "name": "Presets back"
+      },
+      "recorded_day": {
+        "name": "Recorded day"
+      }
+    },
+    "switch": {
+      "clean_before_return": {
+        "name": "Clean before return"
+      }
+    }
+  },
+  "services": {
+    "import_day": {
+      "name": "Import a lived-in day",
+      "description": "Makes a day recorded elsewhere the one the lived-in lights replay. It replaces the recorded day.",
+      "fields": {
+        "day": {
+          "name": "Day",
+          "description": "The date the day was recorded."
+        },
+        "lights": {
+          "name": "Lights",
+          "description": "For each light, rows of time, state, brightness (0-255) and colour (kelvin, or hue and saturation)."
+        }
       }
     }
   }

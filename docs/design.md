@@ -1,4 +1,4 @@
-# Away Assistant: design (v0.1)
+# Away Assistant: design (v0.2)
 
 One switch for "we're away": it turns the house down, watches it, makes it look lived-in, warms it back up in
 time for your return, and tells you what it did. It grew out of a trial run built from plain Home Assistant
@@ -25,7 +25,7 @@ helpers, scripts and automations; this integration replaces that with one instal
 | --- | --- | --- |
 | Home | Default; by hand; automatically from Coming home when a configured person has been home 10 min | Puts back everything saved on Away (thermostats if warm-up hasn't run, presets, switches, selects), stops replay, sends a welcome summary. |
 | Away | By hand | Runs the pre-flight check; saves each thermostat's target and sets it to the away temperature; sets "while away" presets, switches and selects (saving their previous values); closes configured covers; turns off lights that are on; starts alerts, replay and the daily report; sends the report. |
-| Coming home | Automatically at the planned warm-up start; by hand | Puts the thermostats and presets back (warm-up). Alerts and replay keep running. |
+| Coming home | Automatically at the planned warm-up start; by hand | Puts the thermostats back (warm-up), and the presets with them or later (below). Starts the clean. Alerts and replay keep running. |
 
 Going Away again from Coming home re-saves nothing that is already saved, so the home values can never be
 overwritten by away values.
@@ -65,10 +65,25 @@ default 1 K) and sends "on track" or an urgent list of the rooms behind.
 Configured in settings, all optional:
 
 - Thermostats (climate) → away temperature; saved targets put back at warm-up.
-- Climate presets (e.g. ventilation) → a preset name while away; put back at warm-up.
+- Climate presets (e.g. ventilation) → a preset name and optionally a target temperature while away; numbers
+  (e.g. how far the air may drop before the unit's heater starts) → a value. Put back at warm-up, or
+  `number.away_assistant_presets_back_before_return` hours before the return (0 = at warm-up), and always on Home.
+  Held every 15 minutes until then, because a unit's own holiday timer can run out mid-trip. Put back in the
+  order preset, temperature, number: a preset can bring its own setpoint.
+  A device that couldn't be saved (not reporting when you left) is left alone and named in the message; a
+  ventilation unit is saved and set when it comes back.
 - Switches / automations / input booleans to turn **off** while away; put back on Home.
-- Selects to set to an option while away (e.g. a motion-lighting integration's per-room mode); put back on Home.
+- Selects to set to an option while away (e.g. a motion-lighting integration's per-room mode), all of them or
+  only those on a given option when you leave; put back on Home.
 - Covers to close and keep closed (reopened → closed again + alert).
+
+## Clean before the return
+
+On Away → Coming home, if a start (button, script or scene) is chosen, the switch is on, nobody is home and the
+robot vacuum is docked: the chosen switches (its do not disturb) go off and the start is pressed. The job is kept
+in the store and followed every minute, in any mode: not cleaning within 10 minutes, an error, or still cleaning
+after 6 hours is an urgent message; 5 minutes without cleaning is finished. The switches go back however it ends.
+A sensor that isn't reporting (a restart) says nothing about the clean. Motion alerts are ignored meanwhile.
 
 ## Alerts (Away and Coming home only)
 
@@ -96,7 +111,14 @@ recorder's history through Home Assistant's history API (the recorder must keep 
   A missed minute or a restart just catches up.
 - `shift` is a random offset in ±M minutes, picked once per day, so the week doesn't repeat to the minute.
 - Entities in an area carrying the configured label are skipped (switch a room out by labelling its area).
-- Past day N it replays the replay, which still looks like you.
+- A day spent away on this trip is skipped for one N days earlier, as far back as the recorder keeps; past
+  that it replays the replay, which still looks like you.
+- **A recorded day** replaces "N days ago" when `select.away_assistant_lived_in_lights_replay` says so.
+  `select.away_assistant_record_a_lived_in_day` → Record tomorrow records the next day from midnight to midnight into its own
+  store file, with brightness and colour (Home Assistant's recorder never keeps light attributes). A day is
+  only used whole: leaving stops it, and a gap of more than 20 minutes (Home Assistant not running) drops it and
+  keeps the previous one. Times are wall-clock times, so a clock change doesn't move the evening. Radio
+  blips, motion lights flicking and lights tapped on and off are left out of the replay.
 - `select.away_assistant_lived_in` is **Off / Preview / On**. Preview logs what it would change without
   touching anything, for checking against reality.
 - History is loaded per hour of replay (one recorder query per hour), not per minute.
@@ -109,13 +131,14 @@ batteries below 20 % (with an ignore list), and any configured sensor the alerts
 ## Entities (one device, "Away Assistant")
 
 select mode · datetime return · number away temperature · select warm-up mode · number warm-up hours ·
-select lived-in · button pre-flight check · sensors: status, warm-up start (timestamp), coldest, warmest,
-pre-flight issues, motion alerts since report, time constant τ, heating rate `a` · binary sensor on track.
+number presets back before return · select lived-in · select replay source · select recording · switch clean before
+return · button pre-flight check · sensors: status, away since, warm-up start, presets back, recorded day, coldest,
+warmest, pre-flight issues, motion alerts since report, time constant τ, heating rate `a` · binary sensor on track.
 
 ## Notifications
 
 Configured legacy notify services (e.g. `notify.mobile_app_*`), all get every message; urgent ones are
-high priority on Android and are also kept as a persistent notification. Every message is also written to
+high priority on Android (all of them, if chosen in the settings) and are also kept as a persistent notification. Every message is also written to
 the logbook.
 
 ## Not in v0.1
