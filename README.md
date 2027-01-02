@@ -27,6 +27,9 @@ warms it back up in time for your return, and tells you what it did.
   `dT/dt = a − (T − T_out)/τ`. The time constant τ is measured from the cooling while you're away, the heating
   rate `a` from each warm-up, and the hourly forecast gives the outdoor temperature. The room with the largest
   shortfall decides the start. An on-track check before the return lists any room that's behind.
+- **As warm as it usually is:** the goal is what each room usually reads, learned while you're home, not just its
+  setpoint. You're told how warm to expect the house, whether a longer warm-up would help, and if no heat is
+  arriving. If you move your return during the warm-up, the heating is turned down again when that is worth it.
 - **Ventilation later than the heating:** presets, their target, the numbers and the switches chosen to go with
   them (a ventilation unit's own electric heater, for example) can go back a set number of hours before the
   return instead of with the warm-up, so that heater doesn't help warm an empty house. Coming home early puts

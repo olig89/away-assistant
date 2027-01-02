@@ -31,6 +31,7 @@
               "temperature_sensors": "Room temperature sensors",
               "outdoor_sensor": "Outdoor temperature sensor",
               "weather": "Weather (forecast)",
+              "heating_kind": "How the house heats",
               "warm_up_min_hours": "Shortest warm-up",
               "warm_up_margin_hours": "Safety margin",
               "time_constant_guess": "Starting guess: how slowly the house cools",
@@ -43,12 +44,13 @@
               "temperature_sensors": "For the coldest/warmest room and the house model. Empty: the thermostats' own readings.",
               "outdoor_sensor": "Used by the calculated warm-up and the reports.",
               "weather": "Its hourly forecast gives the outdoor temperature during the warm-up.",
+              "heating_kind": "Floors and walls take days to warm up, air minutes. Used to say how warm the house will be when you're back.",
               "warm_up_min_hours": "A calculated warm-up never starts later than this before the return. The longest is the Warm-up hours setting on the device.",
               "warm_up_margin_hours": "Added to what the model says the warm-up needs.",
               "time_constant_guess": "Hours (the house's time constant). Measured while you're away and learned trip by trip; this is only the start. Floor heating: about 100.",
               "heating_rate_guess": "K per hour with everything calling, before losses. Measured during each warm-up. Floor heating: about 0.2.",
-              "on_track_hours": "Hours before the return (at most halfway through the warm-up) when every room is checked against its setpoint.",
-              "on_track_tolerance": "A room this close to its setpoint counts as on track."
+              "on_track_hours": "Hours before the return (at most halfway through the warm-up) when every room is checked against its usual temperature.",
+              "on_track_tolerance": "A room this close to its usual temperature counts as on track."
             }
           },
           "while_away": {
@@ -190,6 +192,7 @@
               "temperature_sensors": "Room temperature sensors",
               "outdoor_sensor": "Outdoor temperature sensor",
               "weather": "Weather (forecast)",
+              "heating_kind": "How the house heats",
               "warm_up_min_hours": "Shortest warm-up",
               "warm_up_margin_hours": "Safety margin",
               "time_constant_guess": "Starting guess: how slowly the house cools",
@@ -202,12 +205,13 @@
               "temperature_sensors": "For the coldest/warmest room and the house model. Empty: the thermostats' own readings.",
               "outdoor_sensor": "Used by the calculated warm-up and the reports.",
               "weather": "Its hourly forecast gives the outdoor temperature during the warm-up.",
+              "heating_kind": "Floors and walls take days to warm up, air minutes. Used to say how warm the house will be when you're back.",
               "warm_up_min_hours": "A calculated warm-up never starts later than this before the return. The longest is the Warm-up hours setting on the device.",
               "warm_up_margin_hours": "Added to what the model says the warm-up needs.",
               "time_constant_guess": "Hours (the house's time constant). Measured while you're away and learned trip by trip; this is only the start. Floor heating: about 100.",
               "heating_rate_guess": "K per hour with everything calling, before losses. Measured during each warm-up. Floor heating: about 0.2.",
-              "on_track_hours": "Hours before the return (at most halfway through the warm-up) when every room is checked against its setpoint.",
-              "on_track_tolerance": "A room this close to its setpoint counts as on track."
+              "on_track_hours": "Hours before the return (at most halfway through the warm-up) when every room is checked against its usual temperature.",
+              "on_track_tolerance": "A room this close to its usual temperature counts as on track."
             }
           },
           "while_away": {
@@ -418,6 +422,9 @@
       },
       "recorded_day": {
         "name": "Recorded day"
+      },
+      "expected_on_arrival": {
+        "name": "Expected on arrival"
       }
     },
     "switch": {
@@ -439,6 +446,15 @@
           "name": "Lights",
           "description": "For each light, rows of time, state, brightness (0-255) and colour (kelvin, or hue and saturation)."
         }
+      }
+    }
+  },
+  "selector": {
+    "heating_kind": {
+      "options": {
+        "floor": "Floor heating in concrete or screed",
+        "radiators": "Radiators, or floor heating in a thin floor",
+        "air": "Warm air or electric heaters"
       }
     }
   }

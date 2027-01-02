@@ -55,11 +55,42 @@ Two modes, chosen in settings:
     outdoor temperature, plus a margin, fits in `h`. Then clamp to `[min hours, max hours]` (the maximum wins).
     Closed form for warming: `t = −τ · ln((T* − T_eq) / (T_0 − T_eq))`, `T_eq = T_out + a·τ`; unreachable when
     `T_eq ≤ T*` (then use max hours and say so).
-  - The target is each room's saved home setpoint; the plan works on the **largest shortfall** across rooms,
-    not the mean, so the coldest room drives the start.
+  - The target is each room's goal (below); the plan works on the **largest shortfall** across rooms, not the mean,
+    so the coldest room drives the start.
   - Re-planned every 15 minutes while Away; `sensor.away_assistant_warm_up_start` shows the current plan and why.
 
-An **on-track check** N hours before return (default 12) compares every room with its setpoint (tolerance
+### The goal is the usual temperature
+
+Rooms often sit well above their setpoint in normal life, and some never quite reach it. So the goal of a warm-up is
+what a room **usually** reads, not its setpoint:
+
+- **Learned at home**, hourly, from each thermostat's own reading: the median of the daily means of the last 14 days,
+  from 3 days on. Not in the first 48 hours after a trip, while the house is still catching up. Until it is known, the
+  setpoint is the goal.
+- **Less 0.5 K**, because an empty house settles below a lived-in one and no earlier start changes that. Never more
+  than 4 K above the setpoint (a heatwave, a stove) or 2 K below it.
+
+### How warm on arrival
+
+`sensor.away_assistant_expected_on_arrival` is the mean of the rooms at the return time, if the plan is kept. The part
+of a room's gap to its goal that is left after `h` hours is `(1 − w)·exp(−h/fast) + w·exp(−h/slow)`: the air soon, the
+floors and walls slowly. The shapes come from the kind of heating in the settings; `w` is smaller after a short trip.
+
+- While Away it starts from the temperature the house will have cooled to, and says how long a warm-up would bring it
+  close when the planned one won't.
+- While warming it starts from the rooms as they are, and one number (how slow this house is against the shape) is
+  fitted to the hourly readings. Nothing is kept from one trip to the next yet.
+- It is in the going-away, warming-up and daily messages. **It never changes when the warm-up starts.**
+- Every 12 hours into the warm-up it is worked out again; 0.5 K worse than last said is told. If the cold rooms have
+  risen less than 0.2 K after 6 hours, that is an urgent message: no heat is arriving.
+
+### A return that moves after the warm-up began
+
+Two minutes after the last change: if the new warm-up would start 72 hours or more from now and nobody has come back,
+the house goes Away again. For less time than that, turning down saves next to nothing, so the heating stays on. A
+message says which, and what to expect.
+
+An **on-track check** N hours before return (default 12) compares every room with its goal (tolerance
 default 1 K) and sends "on track" or an urgent list of the rooms behind. Rooms that can't be read, or whose setpoint
 isn't back yet, are never counted as on track. An hour after the return time, if the mode is still Coming home, it
 asks once whether you're home.

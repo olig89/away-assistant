@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 import logging
 import secrets
@@ -53,6 +54,7 @@ from .const import (
     CONF_COVERS,
     CONF_DOORS,
     CONF_FAULTS,
+    CONF_HEATING_KIND,
     CONF_HIGH_PRIORITY,
     CONF_HOLD,
     CONF_HOT,
@@ -121,7 +123,7 @@ from .const import (
     WARMUP_FIXED,
     setting,
 )
-from .core import checks, clean, day as day_core, messages, warmup
+from .core import checks, clean, comfort, day as day_core, messages, warmup
 from .core.messages import Step
 from .core.replay import Action, Actual, Change, day_shift, plan_actions, replay_moment, shift_day_key, state_at
 from .history import async_load_timelines, light_level, recorder_keep_days
@@ -157,6 +159,14 @@ REPLAY_GIVE_UP = 3
 ACTION_HOME = "AWAY_ASSISTANT_HOME"
 CALL_TIMEOUT_S = 30
 DEFAULT_TOLERANCE = 0.25
+# After a trip the house is still catching up: what it reads then isn't its usual temperature.
+USUAL_AFTER = timedelta(hours=48)
+RETURN_SETTLED = timedelta(minutes=2)  # a date and a time are often set one after the other
+TURN_DOWN_AGAIN = timedelta(hours=72)  # less time than this at the away temperature saves next to nothing
+PROGRESS_EVERY_H = 12
+NO_HEAT_AFTER_H = 6
+NO_HEAT_RISE_K = 0.2
+TELL_AGAIN_K = 0.5
 RECORD_LATEST_START = timedelta(minutes=5)
 RECORD_MAX_GAP = timedelta(minutes=20)  # a longer gap leaves too much of the day unknown
 PRESS = {"button": "press", "input_button": "press", "script": "turn_on", "scene": "turn_on"}
@@ -181,6 +191,18 @@ def _iso(dt: datetime | None) -> str | None:
 
 def _parse(value: str | None) -> datetime | None:
     return dt_util.parse_datetime(value) if value else None
+
+
+@dataclass(frozen=True)
+class Arrival:
+    """How warm the house will be at the return, on average and per room (by name)."""
+
+    expected: float
+    below: float  # under the usual temperature (the setpoint for a room whose usual one isn't known)
+    short: float  # under what an empty house can reach
+    usual: bool  # most rooms' usual temperatures are known
+    rooms: dict[str, float]
+    hours_needed: int | None  # a warm-up this long would do; only while Away
 
 
 class AwayAssistant:
@@ -377,6 +399,9 @@ class AwayAssistant:
         """An entity got another id during the trip: what is kept to put back goes with it. If another device then
         takes the old id, which is still the one in the settings, it gets it back."""
         new = event.data["entity_id"]
+        learned = self.data.get("usual_days", {})
+        if (was := event.data.get("old_entity_id")) in learned:
+            learned[new] = learned.pop(was)
         renamed = self.data.get("renamed", {})
         if old := event.data.get("old_entity_id"):
             if self._moved(old, new):
@@ -595,6 +620,7 @@ class AwayAssistant:
     async def async_set_value(self, key: str, value: Any) -> None:
         if key == "away_temperature" and self.armed:
             self.data.setdefault("away_temperatures", []).append(self.away_temperature)
+        was = self.data.get(key)
         self.data[key] = value
         if key == "lived_in" and value != LIVED_IN_ON:
             self._task(self._replay_lights_off())
@@ -605,6 +631,9 @@ class AwayAssistant:
         if key == "lived_in":
             self._attempts.clear()
         if key == "return_at":
+            if self.mode == MODE_COMING_HOME:
+                before = self.data.get("return_moved", {}).get("from", was)
+                self.data["return_moved"] = {"from": before, "at": _iso(dt_util.now())}
             self.data.pop("on_track_for", None)
             self.data.pop("return_passed_for", None)
         await self.async_save()
@@ -838,7 +867,7 @@ class AwayAssistant:
             for key in (
                 "on_track", "on_track_for", "return_passed_for", "since", "alerted", "power_out",
                 "backup_base", "backup_alerted", "seen_away", "not_home_since", "home_since", "prompted", "last_plan",
-                "cold_rooms", "late_for", "renamed", "away_temperatures",
+                "cold_rooms", "late_for", "renamed", "away_temperatures", "return_moved",
             ):
                 self.data.pop(key, None)
             if self.recording != RECORD_OFF:
@@ -897,7 +926,8 @@ class AwayAssistant:
             steps.append(Step(False, f"{back}: the warm-up for it has already run, so set a new return time"))
         else:
             steps.append(Step(self.plan is not None, f"{back}; warm-up {self._plan_text()}"))
-        tail = [f"Lived-in lights: {self._lived_in_text()}.", f"Pre-flight: {checks.summary(found)}"]
+        tail = [line] if (line := self._arrival_line()) else []
+        tail += [f"Lived-in lights: {self._lived_in_text()}.", f"Pre-flight: {checks.summary(found)}"]
         ok = messages.all_ok(steps)
         await self.async_notify(
             f"{NAME}: you're away" if ok else f"{NAME}: away, with problems",
@@ -958,6 +988,9 @@ class AwayAssistant:
         """Put the thermostats and presets back. Alerts and replay keep running until Home."""
         self.data["warmup_started"] = _iso(dt_util.now())
         self.data["warmup_samples"] = []
+        for key in ("progress_mark", "no_heat_told", "arrival_told", "return_moved"):
+            self.data.pop(key, None)
+        self.data["warmup_from"] = {e: room.now for e, room in self._rooms().items()}
         await self.async_save()
         due = self._presets_due(dt_util.now())
         restored = await self._restore_heating()
@@ -988,6 +1021,9 @@ class AwayAssistant:
             lines.append(f"Set these yourself, their home setting isn't known: {', '.join(self._name(e) for e in unknown)}.")
         if (coldest := self.coldest()) is not None:
             lines.append(f"Coldest room now {messages.temp(coldest)} °C.")
+        if line := self._arrival_line():
+            lines.append(line)
+            self.data["arrival_told"] = self.arrival.below
         lines.append("Alerts stay on until you're home.")
         await self.async_notify(f"{NAME}: warming up", "\n".join(lines), urgent=bool(left or unknown), tag="away-mode")
 
@@ -1517,6 +1553,7 @@ class AwayAssistant:
             self.data.pop("home_setpoints", None)
         await self.async_save()
         gone = self._drop_deleted()
+        self.data["home_from"] = _iso(dt_util.now())
         await self.async_save()
         left = [self._name(e) for kind in self.saved.values() for e in kind]
         message = f"Away mode is off. Away since {messages.when(self._local(self.away_since))}."
@@ -1655,12 +1692,16 @@ class AwayAssistant:
         if now.minute == 0:
             self._sample(now)
         await self._check_arrivals(now)
+        if self.mode == MODE_HOME and now.minute == 0:
+            self._learn_usual(now)
         if not self.armed:
             return  # someone arrived and it's Home now: no replay over them, no alerts
         if now - dt_util.as_local(self._started) >= STARTUP_GRACE:  # everything has had time to load
             self._check_durations(now)
             if every_15 and not self._busy.locked():  # leaving closes them itself
                 self._check_covers()
+            await self._check_return_moved(now)
+            await self._check_progress(now)
             await self._check_on_track(now)
             await self._check_daily_report(now)
         await self._check_late(now)
@@ -1791,8 +1832,8 @@ class AwayAssistant:
         self.changed()
 
     def _largest_shortfall(self) -> tuple[float, float] | None:
-        """``(temperature now, target)`` of the room furthest below its home setpoint. The target allows the
-        on-track tolerance, so one warm room setpoint doesn't make every trip look unreachable."""
+        """``(temperature now, target)`` of the room furthest below its goal (see ``comfort``). The target allows the
+        on-track tolerance, so one warm room doesn't make every trip look unreachable."""
         tolerance = float(self.opt(S_HEATING, CONF_ON_TRACK_TOLERANCE))
         best: tuple[float, float] | None = None
         for entity_id in self.entities(S_HEATING, CONF_THERMOSTATS):
@@ -1805,7 +1846,7 @@ class AwayAssistant:
                 target = _float(state.attributes.get("temperature"))
             if now is None or target is None:
                 continue
-            target -= tolerance
+            target = self._goal(entity_id, target) - tolerance
             if best is None or target - now > best[1] - best[0]:
                 best = (now, target)
         return best
@@ -1892,6 +1933,186 @@ class AwayAssistant:
             self.log(f"Measured heating rate {rate:.2f} K/h; using {self.data['rate']:.2f} K/h")
         self.data["warmup_samples"] = []
 
+    def _learn_usual(self, now: datetime) -> None:
+        """Hourly at home, once the house has caught up after a trip: what each room usually reads."""
+        home_from = _parse(self.data.get("home_from"))
+        if home_from is not None and now - home_from < USUAL_AFTER:
+            return
+        rooms = self.entities(S_HEATING, CONF_THERMOSTATS)
+        learned = self.data.setdefault("usual_days", {})
+        for entity_id in [e for e in learned if e not in rooms]:
+            del learned[entity_id]
+        for entity_id in rooms:
+            state = self._climate(entity_id)
+            value = _float(state.attributes.get("current_temperature")) if state else None
+            if value is not None and not self._cools(state):
+                comfort.add_reading(learned.setdefault(entity_id, {}), now.date().isoformat(), value)
+        self.changed()
+
+    # ----------------------------------------------------------------- how warm on arrival
+
+    def usual(self, entity_id: str) -> float | None:
+        return comfort.usual(self.data.get("usual_days", {}).get(entity_id, {}))
+
+    def _goal(self, entity_id: str, setpoint: float) -> float:
+        return comfort.goal(setpoint, self.usual(entity_id))
+
+    def _home_target(self, entity_id: str) -> float | None:
+        """A room's setpoint at home, whether or not it is turned down now."""
+        for kept in (self.data.get("home_setpoints", {}), self.saved["setpoints"], self.saved["preset_temperatures"]):
+            if entity_id in kept:
+                return kept[entity_id]
+        if self.mode == MODE_AWAY:
+            return None  # not known: what it stands on now is the away temperature
+        state = self._climate(entity_id)
+        return _float(state.attributes.get("temperature")) if state else None
+
+    def _rooms(self) -> dict[str, comfort.Room]:
+        """Every room that reads, with its goal."""
+        out: dict[str, comfort.Room] = {}
+        for entity_id in self.entities(S_HEATING, CONF_THERMOSTATS):
+            state = self._climate(entity_id)
+            now = _float(state.attributes.get("current_temperature")) if state else None
+            target = self._home_target(entity_id)
+            if now is not None and target is not None and not self._left_alone(entity_id, state):
+                out[entity_id] = comfort.Room(now, self._goal(entity_id, target))
+        return out
+
+    def _when_warming_starts(self, entity_id: str, now: float, hours_left: float) -> float:
+        """A room's temperature ``hours_left`` from now, still turned down."""
+        floor = self._away_target(entity_id) or self.away_temperature
+        recent = self._room_samples("samples", entity_id)
+        recent = [s for s in recent if recent[-1].hours - s.hours <= 24]
+        hours = recent[-1].hours - recent[0].hours if recent else 0
+        if hours >= 6:
+            return comfort.at_start(now, (recent[-1].indoor - recent[0].indoor) / hours, hours_left, floor)
+        # Only just left: cooling hasn't been measured yet.
+        tau = self.tau or float(self.opt(S_HEATING, CONF_TAU_GUESS))
+        return warmup.cool(now, outdoor, tau, hours_left, floor) if (outdoor := self.outdoor_now()) is not None else min(now, floor)
+
+    def _stretch(self, rooms: dict[str, comfort.Room], days_away: float) -> float:
+        """How slowly this warm-up goes, from its hourly readings."""
+        started = _parse(self.data.get("warmup_started"))
+        readings = []
+        for row in self.data.get("warmup_samples", []):
+            at, temps = _parse(row[0]), row[2]
+            if started is None or at is None or not set(rooms) <= set(temps):
+                continue
+            gap = sum(room.goal - temps[e] for e, room in rooms.items()) / len(rooms)
+            readings.append(((at - started).total_seconds() / 3600, gap))
+        return comfort.fit_stretch(readings, self._heating_kind, days_away)
+
+    @property
+    def _heating_kind(self) -> str:
+        return self.opt(S_HEATING, CONF_HEATING_KIND)
+
+    @property
+    def arrival(self) -> Arrival | None:
+        """How warm the house will be at the return time, if the plan is kept."""
+        now, return_at = dt_util.now(), self.return_at
+        if not self.armed or return_at is None or return_at <= now or not (rooms := self._rooms()):
+            return None
+        kind, left_at = self._heating_kind, self.away_since or now
+        gap_then = None
+        if self.mode == MODE_AWAY:
+            if self.plan is None:
+                return None
+            start = max(self.plan.start, now)
+            wait = (start - now).total_seconds() / 3600
+            rooms = {e: comfort.Room(self._when_warming_starts(e, r.now, wait), r.goal) for e, r in rooms.items()}
+            since, stretch = 0.0, 1.0
+            gap_then = sum(max(0.0, r.goal - r.now) for r in rooms.values()) / len(rooms)
+        else:
+            start = _parse(self.data.get("warmup_started")) or now
+            since = (now - start).total_seconds() / 3600
+            stretch = self._stretch(rooms, max(0.0, (start - left_at).total_seconds() / 86400))
+        days_away = max(0.0, (start - left_at).total_seconds() / 86400)
+        until = (return_at - start).total_seconds() / 3600
+        expected = {e: comfort.arrival(r, kind, days_away, since=since, until=until, stretch=stretch) for e, r in rooms.items()}
+        usually = {e: self.usual(e) for e in rooms}
+        full = {e: u if (u := usually[e]) is not None else self._home_target(e) or rooms[e].goal for e in rooms}
+        mean = sum(expected.values()) / len(rooms)
+        short = sum(max(0.0, rooms[e].goal - expected[e]) for e in rooms) / len(rooms)
+        needed = None
+        if gap_then is not None and short > comfort.GOOD_ENOUGH_K:
+            needed = comfort.hours_for(gap_then, kind, days_away)
+            if needed is not None and needed <= until:
+                needed = None
+        return Arrival(
+            expected=mean,
+            below=sum(full.values()) / len(rooms) - mean,
+            short=short,
+            usual=2 * sum(u is not None for u in usually.values()) > len(rooms),
+            rooms={self._name(e): value for e, value in expected.items()},
+            hours_needed=needed,
+        )
+
+    def _arrival_line(self) -> str | None:
+        f = self.arrival
+        return messages.arrival(f.expected, f.below, usual=f.usual, hours=f.hours_needed) if f else None
+
+    async def _check_progress(self, now: datetime) -> None:
+        """During the warm-up: is any heat arriving, and will it be as warm as was last said?"""
+        started = _parse(self.data.get("warmup_started"))
+        return_at = self.return_at
+        if self.mode != MODE_COMING_HOME or started is None or return_at is None or return_at <= now:
+            return
+        since = (now - started).total_seconds() / 3600
+        rooms = self._rooms()
+        if since >= NO_HEAT_AFTER_H and not self.data.get("no_heat_told"):
+            cold = {e: t for e, t in self.data.get("warmup_from", {}).items() if e in rooms and rooms[e].goal - t > 1}
+            rise = sum(rooms[e].now - t for e, t in cold.items()) / len(cold) if cold else None
+            self.data["no_heat_told"] = True  # judged once
+            if rise is not None and rise < NO_HEAT_RISE_K:
+                await self.async_notify(
+                    "The house isn't warming up",
+                    f"{since:.0f} h into the warm-up, the rooms have risen {max(0.0, rise):.1f} °C. Check that the heating "
+                    f"is running. You're due back {messages.when(self._local(return_at))}.",
+                    urgent=True,
+                    tag="away-no-heat",
+                )
+            await self.async_save()
+        mark = int(since // PROGRESS_EVERY_H)
+        if mark <= self.data.get("progress_mark", 0):
+            return
+        self.data["progress_mark"] = mark
+        f, told = self.arrival, self.data.get("arrival_told")
+        if f is not None and f.short > comfort.GOOD_ENOUGH_K and (told is None or f.below > told + TELL_AGAIN_K):
+            self.data["arrival_told"] = f.below
+            await self.async_notify("The warm-up is slower than expected", self._arrival_line() or "", tag="away-arrival")
+        await self.async_save()
+
+    async def _check_return_moved(self, now: datetime) -> None:
+        """The return time was changed after the warm-up began: turn the heating down again if that is worth it."""
+        moved = self.data.get("return_moved")
+        if moved is None or self.mode != MODE_COMING_HOME or self._busy.locked():
+            return
+        if (at := _parse(moved["at"])) is not None and now - at < RETURN_SETTLED:
+            return
+        self.data.pop("return_moved")
+        await self.async_save()
+        return_at, was = self.return_at, _parse(moved["from"])
+        if return_at is None or return_at <= now or return_at == was:
+            return
+        back = messages.when(self._local(return_at))
+        await self.async_plan()
+        if self.plan is not None and self.plan.start - now >= TURN_DOWN_AGAIN and not self.anyone_home():
+            await self.async_notify(
+                f"{NAME}: you're back later",
+                f"Back {back}. The heating is turned down again until the warm-up starts "
+                f"{messages.when(self._local(self.plan.start))}.",
+                tag="away-return",
+            )
+            self._task(
+                self.async_set_mode(MODE_AWAY, still=lambda: self.mode == MODE_COMING_HOME and self.return_at == return_at)
+            )
+            return
+        stays = "" if was is not None and return_at < was else " The heating stays on: turning it down for so short a time saves next to nothing."
+        line = self._arrival_line()
+        await self.async_notify(
+            f"{NAME}: return time changed", f"Back {back}.{stays}" + (f"\n{line}" if line else ""), tag="away-return"
+        )
+
     # ----------------------------------------------------------------- on-track check
 
     async def _check_on_track(self, now: datetime) -> None:
@@ -1923,6 +2144,8 @@ class AwayAssistant:
             target = self.data.get("home_setpoints", {}).get(entity_id, not_back.get(entity_id))
             if target is None and state:
                 target = _float(state.attributes.get("temperature"))
+            if target is not None:
+                target = self._goal(entity_id, target)
             if entity_id in not_known:
                 unknown.append(f"{self._name(entity_id)} (home setting not known)")
             elif current is None or target is None:
@@ -1958,6 +2181,7 @@ class AwayAssistant:
             mode=self.mode,
             warm_up_start=self._local(self.plan.start) if self.plan else None,
             return_at=self._local(self.return_at),
+            arrival=self._arrival_line(),
         )
         await self.async_notify(messages.daily_title(daily), messages.daily_message(daily), tag="away-daily")
         self.data["motion_alerts"] = 0
