@@ -24,6 +24,7 @@ from .const import (
     CONF_COVERS,
     CONF_DOORS,
     CONF_FAULTS,
+    CONF_HEATING_KIND,
     CONF_HIGH_PRIORITY,
     CONF_HOLD,
     CONF_HOT,
@@ -71,6 +72,7 @@ from .const import (
     S_RETURN,
     setting,
 )
+from .core import comfort
 
 
 def _entities(domain: str | list[str], *, multiple: bool = True, device_class: str | list[str] | None = None) -> sel.EntitySelector:
@@ -124,6 +126,9 @@ def build_schema(hass: HomeAssistant, options: dict[str, Any]) -> vol.Schema:
             _field(o, S_HEATING, CONF_TEMP_SENSORS): _entities("sensor", device_class="temperature"),
             _field(o, S_HEATING, CONF_OUTDOOR): _entities("sensor", multiple=False, device_class="temperature"),
             _field(o, S_HEATING, CONF_WEATHER): _entities("weather", multiple=False),
+            _field(o, S_HEATING, CONF_HEATING_KIND, required=True): sel.SelectSelector(
+                sel.SelectSelectorConfig(options=list(comfort.KINDS), translation_key=CONF_HEATING_KIND)
+            ),
             _field(o, S_HEATING, CONF_MIN_HOURS, required=True): _number(0, 72, 1, "h"),
             _field(o, S_HEATING, CONF_MARGIN_HOURS, required=True): _number(0, 48, 1, "h"),
             _field(o, S_HEATING, CONF_TAU_GUESS, required=True): _number(10, 1000, 5, "h"),

@@ -62,6 +62,18 @@ def _plan_attrs(m: AwayAssistant) -> dict[str, Any]:
     }
 
 
+def _arrival_attrs(m: AwayAssistant) -> dict[str, Any]:
+    f = m.arrival
+    if f is None:
+        return {}
+    return {
+        "below_usual": round(f.below, 1),
+        "compared_with": "usual" if f.usual else "setpoints",
+        "hours_for_usual": f.hours_needed,
+        "rooms": {name: round(value, 1) for name, value in f.rooms.items()},
+    }
+
+
 @dataclass(frozen=True, kw_only=True)
 class AwaySensorDescription(SensorEntityDescription):
     value: Callable[[AwayAssistant], Any]
@@ -83,6 +95,15 @@ SENSORS: tuple[AwaySensorDescription, ...] = (
         icon="mdi:radiator",
         value=lambda m: m.plan.start if m.plan else None,
         attrs=_plan_attrs,
+    ),
+    AwaySensorDescription(
+        key="expected_on_arrival",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        icon="mdi:home-thermometer-outline",
+        value=lambda m: round(m.arrival.expected, 1) if m.arrival else None,
+        attrs=_arrival_attrs,
     ),
     AwaySensorDescription(
         key="away_since",

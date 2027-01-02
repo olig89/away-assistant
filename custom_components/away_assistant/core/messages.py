@@ -17,6 +17,15 @@ def temp(value: float | None) -> str:
     return "?" if value is None else f"{value:.1f}"
 
 
+def arrival(expected: float, below: float, *, usual: bool, hours: int | None = None) -> str:
+    """How warm it will be. ``below``: under the usual temperature (``usual``) or the setpoints. ``hours``: a warm-up
+    that would get close to it."""
+    than = "usual" if usual else "the thermostats are set to"
+    text = f"Expect about {temp(expected)} °C on average when you're back, "
+    text += f"about {below:.1f} °C below {than}." if below >= 0.25 else f"about what {'is usual' if usual else than}."
+    return text + (f" A warm-up of about {hours} h would bring it close." if hours else "")
+
+
 @dataclass(frozen=True)
 class Step:
     """One line of a ✓/✗ report."""
@@ -49,6 +58,7 @@ class Daily:
     mode: str
     warm_up_start: datetime | None
     return_at: datetime | None
+    arrival: str | None = None
 
 
 def daily_title(d: Daily) -> str:
@@ -72,6 +82,8 @@ def daily_message(d: Daily) -> str:
         lines.append(f"Warm-up starts {when(d.warm_up_start)}; back {when(d.return_at)}")
     else:
         lines.append(f"Warming up now; back {when(d.return_at)}")
+    if d.arrival:
+        lines.append(d.arrival)
     return "\n".join(lines)
 
 
@@ -96,13 +108,13 @@ def on_track(
     if not behind and not unknown:
         return (
             "Warm-up on track",
-            f"Every room is within reach of its home setpoint. Rooms {temp(coldest)}–{temp(warmest)} °C.",
+            f"Every room is close to its usual temperature. Rooms {temp(coldest)}–{temp(warmest)} °C.",
             False,
         )
     parts = []
     if behind:
-        lines = [f"- {room} {now:.1f} °C (wants {wants:g})" for room, now, wants in behind]
-        parts.append("These rooms are short of their home setpoint:\n" + "\n".join(lines))
+        lines = [f"- {room} {now:.1f} °C (wants {round(wants, 1):g})" for room, now, wants in behind]
+        parts.append("These rooms are cooler than usual:\n" + "\n".join(lines))
     if unknown:
         parts.append("These can't be read, so they weren't checked:\n" + "\n".join(f"- {room}" for room in unknown))
     count = len(behind) or len(unknown)

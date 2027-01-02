@@ -49,6 +49,7 @@ CONF_THERMOSTATS = "thermostats"
 CONF_TEMP_SENSORS = "temperature_sensors"
 CONF_OUTDOOR = "outdoor_sensor"
 CONF_WEATHER = "weather"
+CONF_HEATING_KIND = "heating_kind"
 CONF_MIN_HOURS = "warm_up_min_hours"
 CONF_MARGIN_HOURS = "warm_up_margin_hours"
 CONF_TAU_GUESS = "time_constant_guess"
@@ -108,6 +109,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     S_HEATING: {
         CONF_THERMOSTATS: [],
         CONF_TEMP_SENSORS: [],
+        CONF_HEATING_KIND: "floor",
         CONF_MIN_HOURS: 12,
         CONF_MARGIN_HOURS: 6,
         CONF_TAU_GUESS: 100,
