@@ -75,7 +75,7 @@ Configured in settings, all optional:
   (e.g. how far the air may drop before the unit's heater starts) → a value. Put back at warm-up, or
   `number.away_assistant_presets_back_before_return` hours before the return (0 = at warm-up), and always on Home.
   Held every 15 minutes until then, because a unit's own holiday timer can run out mid-trip. Put back in the
-  order preset, temperature, number: a preset can bring its own setpoint.
+  order preset, temperature, number, switch: a preset can bring its own setpoint.
   A device that couldn't be saved (not reporting when you left) is left alone and named in the message; a
   ventilation unit is saved and set when it comes back. A target of 0 below the device's own minimum is a placeholder
   shown before its first reading, so it counts as not reporting until it has shown it for an hour. Any other target
@@ -92,7 +92,12 @@ Configured in settings, all optional:
   already at its away value (say a thermostat paired again under another id), is left alone and named in a message, in
   the on-track check and on Home. Set to something else, that is saved and it is turned down again.
 - A thermostat switched to cooling during the trip gets its home setpoint back, so it doesn't cool to the away one.
-- Switches / automations / input booleans to turn **off** while away; put back on Home.
+- Switches / automations / input booleans / fans to turn **off** while away; put back on Home.
+- The same, **back with the presets** (e.g. a ventilation unit's own heater): saved and held off like the presets and
+  put back at the same moment, so the unit doesn't blow cold air between that moment and your arrival. One chosen
+  during the trip is saved and turned off at the next look if it is on; one already off is named in a message instead,
+  because what it was at home can't be told. A switch can be in one of the two lists, not both; one moved between
+  them during the trip keeps what was saved for it.
 - Selects to set to an option while away (e.g. a motion-lighting integration's per-room mode), all of them or
   only those on a given option when you leave; put back on Home.
 - Covers to close and keep closed (reopened → closed again + alert; checked every 15 minutes too, so one opened

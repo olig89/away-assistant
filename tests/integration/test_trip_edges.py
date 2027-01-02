@@ -159,6 +159,7 @@ async def test_the_options_form_refuses_what_cannot_work_and_has_the_words_for_i
     entry = await setup(hass)
     cases = {
         "climate_twice": {"while_away": {"preset_climates": ["climate.kitchen"]}},
+        "switch_twice": {"while_away": {"switches_off_with_presets": ["switch.night_mode"]}},
         "select_option_missing": {"while_away": {"select_option": ""}},
         "preset_missing": {"while_away": {"away_preset": ""}},
         "number_value_missing": {"while_away": {"numbers": ["number.offset"]}},

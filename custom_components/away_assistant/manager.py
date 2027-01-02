@@ -24,7 +24,7 @@ from typing import Any
 from homeassistant.components import persistent_notification
 from homeassistant.components.logbook import async_log_entry
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_ENTITY_ID, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
+from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
 from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
@@ -71,6 +71,7 @@ from .const import (
     CONF_POWER,
     CONF_PRESET,
     CONF_PRESET_CLIMATES,
+    CONF_PRESET_SWITCHES,
     CONF_PRESET_TEMPERATURE,
     CONF_RATE_GUESS,
     CONF_REPLAY,
@@ -150,7 +151,7 @@ BACKUP_MIN_KWH = 0.3
 COVER_RETRIES_PER_DAY = 3
 COVER_CLOSES_IN = timedelta(minutes=5)  # some say "open" until they are shut
 PLACEHOLDER_FOR = timedelta(hours=1)  # shown for longer, a setpoint of 0 is the device's own
-NUMBER_SETTLED = timedelta(minutes=2)  # after a restart a number can show a placeholder for a moment
+SETTLED = timedelta(minutes=2)  # after a restart a number or switch can show a placeholder for a moment
 REPLAY_PAUSE = timedelta(minutes=60)
 REPLAY_GIVE_UP = 3
 ACTION_HOME = "AWAY_ASSISTANT_HOME"
@@ -159,7 +160,7 @@ DEFAULT_TOLERANCE = 0.25
 RECORD_LATEST_START = timedelta(minutes=5)
 RECORD_MAX_GAP = timedelta(minutes=20)  # a longer gap leaves too much of the day unknown
 PRESS = {"button": "press", "input_button": "press", "script": "turn_on", "scene": "turn_on"}
-SAVED_KINDS = ("setpoints", "presets", "preset_temperatures", "numbers", "switches", "selects")
+SAVED_KINDS = ("setpoints", "presets", "preset_temperatures", "numbers", "preset_switches", "switches", "selects")
 
 
 def _float(value: Any) -> float | None:
@@ -409,6 +410,7 @@ class AwayAssistant:
             *self.entities(S_HEATING, CONF_THERMOSTATS),
             *self.entities(S_AWAY, CONF_PRESET_CLIMATES),
             *self.entities(S_AWAY, CONF_NUMBERS),
+            *self.entities(S_AWAY, CONF_PRESET_SWITCHES),
             *self.entities(S_AWAY, CONF_SWITCHES_OFF),
             *self.entities(S_AWAY, CONF_SELECTS),
         }
@@ -751,7 +753,9 @@ class AwayAssistant:
         for entity_id, value in self.data.get("home_unknown", {}).items():
             state = self._usable(entity_id)
             attrs = state.attributes if state else {}
-            now = (attrs.get("temperature"), attrs.get("preset_mode"), _float(state.state) if state else None)
+            now = [attrs.get("temperature"), attrs.get("preset_mode"), _float(state.state) if state else None]
+            if state and entity_id in self.entities(S_AWAY, CONF_PRESET_SWITCHES):
+                now = [state.state]
             if entity_id in chosen and (state is None or value in now):
                 out.append(entity_id)
         return out
@@ -800,6 +804,8 @@ class AwayAssistant:
         unsaved += self._save_presets(leaving=True)[0]
         for entity_id in self.entities(S_AWAY, CONF_SWITCHES_OFF):
             state = self._state(entity_id)
+            if entity_id in saved["preset_switches"]:  # moved to this list during the trip
+                saved["switches"].setdefault(entity_id, saved["preset_switches"].pop(entity_id))
             if entity_id in saved["switches"]:
                 continue
             if state is None or state.state in UNAVAILABLE:
@@ -935,7 +941,7 @@ class AwayAssistant:
         for entity_id in self.saved["numbers"]:
             shown_state = s.state if (s := self._state(entity_id)) else "?"
             steps.append(Step(self._number_at(entity_id, self._number_value()), f"{self._name(entity_id)} {shown_state}"))
-        for entity_id in self.saved["switches"]:
+        for entity_id in [*self.saved["preset_switches"], *self.saved["switches"]]:
             now = s.state if (s := self._state(entity_id)) else "?"
             steps.append(Step(now == "off", f"{self._name(entity_id)} {now}"))
         selects = list(self.saved["selects"])
@@ -966,13 +972,16 @@ class AwayAssistant:
         saved = self.saved
         left = list(saved["setpoints"]) + [e for e in self._presets_left() if due or e in rooms]
         waiting = [] if due else [e for e in saved["presets"] if e not in rooms]
+        switches = [] if due else [e for e, state in saved["preset_switches"].items() if state == STATE_ON]
         lines = []
         if self.entities(S_HEATING, CONF_THERMOSTATS):
             lines.append("Setpoints put back: " + (", ".join(restored) or "none") + ".")
+        until = messages.when(self._local(self.presets_back_at))
         if waiting:
             names = ", ".join(self._name(e) for e in waiting)
-            until = messages.when(self._local(self.presets_back_at))
             lines.append(f"{names} on {self.opt(S_AWAY, CONF_PRESET)} until {until}.")
+        if switches:
+            lines.append(f"{', '.join(self._name(e) for e in switches)} off until {until}.")
         if left:
             lines.append(f"Not put back yet: {', '.join(self._name(e) for e in left)} (retried every 15 min).")
         if unknown := self._home_unknown():
@@ -1021,13 +1030,14 @@ class AwayAssistant:
         by_preset = {*self.entities(S_AWAY, CONF_PRESET_CLIMATES), *self.saved["presets"], *self.saved["preset_temperatures"]}
         return {*self.entities(S_HEATING, CONF_THERMOSTATS)} & by_preset
 
-    def _number_settled(self, entity_id: str) -> bool:
+    def _settled(self, entity_id: str) -> bool:
         state = self._usable(entity_id)
-        return state is not None and dt_util.utcnow() - state.last_changed >= NUMBER_SETTLED
+        return state is not None and dt_util.utcnow() - state.last_changed >= SETTLED
 
     def _save_presets(self, *, leaving: bool = False) -> tuple[list[str], bool]:
-        """Save each preset, its temperature and the numbers, unless saved already. Also runs while Away, for a
-        device that was unavailable when we left; a number that only just came back waits for the next look.
+        """Save each preset, its temperature, the numbers and the switches that go with them, unless saved
+        already. Also runs while Away, for a device that was unavailable when we left or was only chosen since; a
+        number or switch that only just came back waits for the next look.
         Returns the names that couldn't be saved, and whether anything new was."""
         saved = self.saved
         missing: list[str] = []
@@ -1060,10 +1070,21 @@ class AwayAssistant:
             if entity_id in saved["numbers"]:
                 continue
             value = _float(s.state) if (s := self._state(entity_id)) else None
-            if value is None or not (leaving or self._number_settled(entity_id)):
+            if value is None or not (leaving or self._settled(entity_id)):
                 missing.append(self._name(entity_id))
             elif not self._already_down(entity_id, value, at_away=not leaving and self._number_at(entity_id, self._number_value())):
                 saved["numbers"][entity_id] = value
+        for entity_id in self.entities(S_AWAY, CONF_PRESET_SWITCHES):
+            if entity_id in saved["preset_switches"]:
+                continue
+            if entity_id in saved["switches"]:  # moved to this list during the trip
+                saved["preset_switches"][entity_id] = saved["switches"].pop(entity_id)
+                continue
+            state = self._usable(entity_id)
+            if state is None or not (leaving or self._settled(entity_id)):
+                missing.append(self._name(entity_id))
+            elif not self._already_down(entity_id, state.state, at_away=not leaving and state.state == STATE_OFF):
+                saved["preset_switches"][entity_id] = state.state
         return missing, len(self._presets_left()) != before
 
     @property
@@ -1089,11 +1110,11 @@ class AwayAssistant:
 
     def _presets_left(self) -> list[str]:
         saved = self.saved
-        return list(dict.fromkeys([*saved["presets"], *saved["preset_temperatures"], *saved["numbers"]]))
+        return list(dict.fromkeys([*saved["presets"], *saved["preset_temperatures"], *saved["numbers"], *saved["preset_switches"]]))
 
     async def _hold_presets(self, *, presets: bool = True) -> None:
-        """Set the away preset, its temperature and the numbers wherever they aren't (a ventilation unit's
-        holiday timer can run out during a long trip)."""
+        """Set the away preset, its temperature, the numbers and the switches wherever they aren't (a ventilation
+        unit's holiday timer can run out during a long trip)."""
         saved = self.saved
         preset = self.opt(S_AWAY, CONF_PRESET)
         # One removed from the settings is only put back, and so is a room once the heating is.
@@ -1113,10 +1134,13 @@ class AwayAssistant:
             state = self._state(entity_id)
             if state and state.state not in UNAVAILABLE and not self._number_at(entity_id, value):
                 await self._set_number(entity_id, value)
+        for entity_id in [e for e in saved["preset_switches"] if e in self.entities(S_AWAY, CONF_PRESET_SWITCHES)]:
+            if (state := self._usable(entity_id)) and state.state != STATE_OFF:
+                await self._call("homeassistant", "turn_off", {ATTR_ENTITY_ID: entity_id})
 
     async def _restore_presets(self, *, wait: bool = True, only: set[str] | None = None) -> None:
-        """Presets first (some devices apply a preset's own setpoint), then temperatures and numbers. ``only``:
-        just these devices."""
+        """Presets first (some devices apply a preset's own setpoint), then temperatures, numbers and switches.
+        ``only``: just these devices."""
         saved = self.saved
 
         def left(kind: str) -> list[tuple[str, Any]]:
@@ -1139,10 +1163,15 @@ class AwayAssistant:
         await temperatures(now=self._preset_temperature() is not None)
         for entity_id, value in left("numbers"):
             # Neither the away value nor there for a while: perhaps a placeholder, and the command would be lost.
-            ready = self._number_at(entity_id, self._number_value()) or self._number_settled(entity_id)
+            ready = self._number_at(entity_id, self._number_value()) or self._settled(entity_id)
             if ready and not self._number_at(entity_id, value):
                 sent.add(entity_id)
                 await self._set_number(entity_id, value)
+        for entity_id, was in left("preset_switches"):
+            if (state := self._usable(entity_id)) and state.state != was:
+                sent.add(entity_id)
+                service = "turn_on" if was == STATE_ON else "turn_off"
+                await self._call("homeassistant", service, {ATTR_ENTITY_ID: entity_id})
         for attempt in range(VERIFY_FOR_S // VERIFY_EVERY_S if wait else 1):
             if wait and attempt:
                 await asyncio.sleep(VERIFY_EVERY_S)
@@ -1156,9 +1185,14 @@ class AwayAssistant:
                     saved["preset_temperatures"].pop(entity_id, None)
             for entity_id, value in left("numbers"):
                 # Set by us just now, or there for a while: a placeholder can look like the home value.
-                if self._number_at(entity_id, value) and (entity_id in sent or self._number_settled(entity_id)):
+                if self._number_at(entity_id, value) and (entity_id in sent or self._settled(entity_id)):
                     saved["numbers"].pop(entity_id, None)
-            if not (left("presets") or left("preset_temperatures") or left("numbers")):
+            for entity_id, was in left("preset_switches"):
+                if (s := self._usable(entity_id)) and s.state == was and (entity_id in sent or self._settled(entity_id)):
+                    saved["preset_switches"].pop(entity_id, None)
+                    if (job := self.data.get("clean")) and entity_id in job["switches"]:
+                        job["switches"][entity_id] = was  # the clean's end mustn't turn it off again
+            if not any(left(kind) for kind in ("presets", "preset_temperatures", "numbers", "preset_switches")):
                 break
         await self.async_save()
 
@@ -1569,6 +1603,7 @@ class AwayAssistant:
             + self.entities(S_HEATING, CONF_TEMP_SENSORS)
             + self.entities(S_AWAY, CONF_PRESET_CLIMATES)
             + self.entities(S_AWAY, CONF_NUMBERS)
+            + self.entities(S_AWAY, CONF_PRESET_SWITCHES)
             + [x for x in (self.opt(S_ALERTS, CONF_POWER), self.opt(S_HEATING, CONF_OUTDOOR)) if x]
         )
         snapshot = checks.Snapshot(
@@ -2373,7 +2408,7 @@ class AwayAssistant:
     def replay_entities(self) -> list[str]:
         """Configured replay entities, minus areas carrying the skip label and anything turned off while away."""
         label = self.opt(S_LIVED_IN, CONF_SKIP_LABEL)
-        off_while_away = set(self.entities(S_AWAY, CONF_SWITCHES_OFF))
+        off_while_away = {*self.entities(S_AWAY, CONF_SWITCHES_OFF), *self.entities(S_AWAY, CONF_PRESET_SWITCHES)}
         ids = [e for e in self.entities(S_LIVED_IN, CONF_REPLAY) if e not in off_while_away]
         if not label:
             return ids

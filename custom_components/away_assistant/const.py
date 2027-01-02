@@ -60,6 +60,7 @@ CONF_ON_TRACK_TOLERANCE = "on_track_tolerance"
 CONF_PRESET_CLIMATES = "preset_climates"
 CONF_PRESET = "away_preset"
 CONF_SWITCHES_OFF = "switches_off"
+CONF_PRESET_SWITCHES = "switches_off_with_presets"
 CONF_SELECTS = "selects"
 CONF_SELECT_OPTION = "select_option"
 CONF_SELECT_FROM = "select_only_from"
@@ -118,6 +119,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
         CONF_PRESET_CLIMATES: [],
         CONF_PRESET: "holiday",
         CONF_SWITCHES_OFF: [],
+        CONF_PRESET_SWITCHES: [],
         CONF_SELECTS: [],
         CONF_SELECT_OPTION: "",
         CONF_SELECT_FROM: "",

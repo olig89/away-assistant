@@ -27,10 +27,10 @@ warms it back up in time for your return, and tells you what it did.
   `dT/dt = a − (T − T_out)/τ`. The time constant τ is measured from the cooling while you're away, the heating
   rate `a` from each warm-up, and the hourly forecast gives the outdoor temperature. The room with the largest
   shortfall decides the start. An on-track check before the return lists any room that's behind.
-- **Ventilation later than the heating:** presets, their target and the numbers can go back a set number of
-  hours before the return instead of with the warm-up, so a ventilation unit's own electric heater doesn't help
-  warm an empty house. Coming home early puts them back at once. If a unit's holiday timer runs out while
-  you're away, its preset is set again.
+- **Ventilation later than the heating:** presets, their target, the numbers and the switches chosen to go with
+  them (a ventilation unit's own electric heater, for example) can go back a set number of hours before the
+  return instead of with the warm-up, so that heater doesn't help warm an empty house. Coming home early puts
+  them back at once. If a unit's holiday timer runs out while you're away, its preset is set again.
 - **Clean before the return:** when the warm-up starts and nobody is home, press a button or run a script that
   starts the robot vacuum, with its do not disturb off for the duration. You're told when it starts, finishes
   or fails.
