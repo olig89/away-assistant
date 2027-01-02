@@ -60,6 +60,7 @@
               "away_preset_temperature": "Target temperature while away",
               "numbers": "Numbers to change while away",
               "number_value": "Value while away",
+              "switches_off_with_presets": "Turn off while away, back with the presets",
               "switches_off": "Turn off while away",
               "selects": "Selects to change while away",
               "select_option": "Option while away",
@@ -72,6 +73,7 @@
               "away_preset_temperature": "Set on the devices above together with the preset. Empty: their target is left alone.",
               "numbers": "For example how far the air may drop below its target before a ventilation unit's own heater starts. Put back together with the presets.",
               "number_value": "The value every chosen number is set to while away.",
+              "switches_off_with_presets": "For example a ventilation unit's own heater. Kept off while away and put back together with the presets and numbers, not only on Home.",
               "switches_off": "Switches, automations, input booleans or fans turned off while away and put back on Home.",
               "selects": "Put back on Home.",
               "select_option": "The option every chosen select is set to while away.",
@@ -147,6 +149,7 @@
       "select_option_missing": "Choose the option the selects are set to while away.",
       "preset_missing": "Choose the preset to use while away.",
       "climate_twice": "A device is chosen both as a thermostat and as a device to switch to a preset. Choose it in one of them.",
+      "switch_twice": "A switch is chosen in both lists to turn off while away. Choose it in one of them.",
       "number_value_missing": "Choose the value the numbers are set to while away.",
       "clean_needs_vacuum": "Choose a cleaning sensor, or a robot vacuum under Alerts, so the clean can be followed."
     },
@@ -216,6 +219,7 @@
               "away_preset_temperature": "Target temperature while away",
               "numbers": "Numbers to change while away",
               "number_value": "Value while away",
+              "switches_off_with_presets": "Turn off while away, back with the presets",
               "switches_off": "Turn off while away",
               "selects": "Selects to change while away",
               "select_option": "Option while away",
@@ -228,6 +232,7 @@
               "away_preset_temperature": "Set on the devices above together with the preset. Empty: their target is left alone.",
               "numbers": "For example how far the air may drop below its target before a ventilation unit's own heater starts. Put back together with the presets.",
               "number_value": "The value every chosen number is set to while away.",
+              "switches_off_with_presets": "For example a ventilation unit's own heater. Kept off while away and put back together with the presets and numbers, not only on Home.",
               "switches_off": "Switches, automations, input booleans or fans turned off while away and put back on Home.",
               "selects": "Put back on Home.",
               "select_option": "The option every chosen select is set to while away.",
@@ -303,6 +308,7 @@
       "select_option_missing": "Choose the option the selects are set to while away.",
       "preset_missing": "Choose the preset to use while away.",
       "climate_twice": "A device is chosen both as a thermostat and as a device to switch to a preset. Choose it in one of them.",
+      "switch_twice": "A switch is chosen in both lists to turn off while away. Choose it in one of them.",
       "number_value_missing": "Choose the value the numbers are set to while away.",
       "clean_needs_vacuum": "Choose a cleaning sensor, or a robot vacuum under Alerts, so the clean can be followed."
     }

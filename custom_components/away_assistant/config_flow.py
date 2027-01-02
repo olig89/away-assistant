@@ -42,6 +42,7 @@ from .const import (
     CONF_POWER,
     CONF_PRESET,
     CONF_PRESET_CLIMATES,
+    CONF_PRESET_SWITCHES,
     CONF_PRESET_TEMPERATURE,
     CONF_RATE_GUESS,
     CONF_REPLAY,
@@ -138,6 +139,7 @@ def build_schema(hass: HomeAssistant, options: dict[str, Any]) -> vol.Schema:
             _field(o, S_AWAY, CONF_PRESET_TEMPERATURE): _number(5, 30, 0.5, "°C"),
             _field(o, S_AWAY, CONF_NUMBERS): _entities(["number", "input_number"]),
             _field(o, S_AWAY, CONF_NUMBER_VALUE): _number(-100000, 100000, 0.01),
+            _field(o, S_AWAY, CONF_PRESET_SWITCHES): _entities(["switch", "automation", "input_boolean", "fan"]),
             _field(o, S_AWAY, CONF_SWITCHES_OFF): _entities(["switch", "automation", "input_boolean", "fan"]),
             _field(o, S_AWAY, CONF_SELECTS): _entities(["select", "input_select"]),
             _field(o, S_AWAY, CONF_SELECT_OPTION): sel.TextSelector(),
@@ -205,6 +207,8 @@ def validate(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, str]:
         errors[S_AWAY] = "climate_twice"
     if away.get(CONF_NUMBERS) and away.get(CONF_NUMBER_VALUE) is None:
         errors[S_AWAY] = "number_value_missing"
+    if set(away.get(CONF_PRESET_SWITCHES) or []) & set(away.get(CONF_SWITCHES_OFF) or []):
+        errors[S_AWAY] = "switch_twice"
     before = data.get(S_RETURN, {})
     if before.get(CONF_CLEAN_START) and not (before.get(CONF_CLEAN_SENSOR) or data.get(S_ALERTS, {}).get(CONF_VACUUM)):
         errors[S_RETURN] = "clean_needs_vacuum"

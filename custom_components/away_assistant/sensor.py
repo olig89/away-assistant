@@ -41,6 +41,7 @@ def _status_attrs(m: AwayAssistant) -> dict[str, Any]:
         "saved_presets": dict(saved["presets"]),
         "saved_preset_temperatures": dict(saved["preset_temperatures"]),
         "saved_numbers": dict(saved["numbers"]),
+        "saved_preset_switches": dict(saved["preset_switches"]),
         "saved_switches": dict(saved["switches"]),
         "saved_selects": dict(saved["selects"]),
         "lived_in": m.lived_in,
